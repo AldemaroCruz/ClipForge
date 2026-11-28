@@ -233,9 +233,9 @@
     if (url && preview.getAttribute("src") !== url) preview.src = url;
     else if (!url) stopMedia(preview);
     el("render-info").textContent = render?.saved_export ? "Variante guardada."
-      : render?.status === "completed" ? "Revisá los empalmes en el archivo que se guardará al aprobar."
+      : render?.status === "completed" ? "Resultado disponible. Revisá los empalmes en el archivo que se guardará al aprobar."
         : render?.error || (render?.status === "failed" ? "No se pudo preparar la vista previa."
-          : render?.status === "queued" ? "Vista previa en cola." : "Preparando la vista previa.");
+          : render?.status === "queued" ? "En espera de procesamiento." : "Preparando comparación.");
   }
 
   function update(state) {
@@ -286,7 +286,8 @@
 
   function reviewStatus(state) {
     const review = state.review;
-    const messages = {queued: "Análisis de audio en cola.", running: "Analizando el audio original.",
+    const messages = {queued: "En espera de procesamiento.", running: "Analizando audio.",
+      completed: "Resultado disponible.",
       failed: review?.error || "No se pudo analizar esta revisión."};
     status(state, messages[review?.status] || "");
   }
@@ -344,14 +345,14 @@
   el("original-open").addEventListener("click", () => {
     const {id, source} = view;
     close();
-    void window.ClipForgeEditorial?.focusPauseSource(id, source);
+    void window.ClipForgeEditorial?.focusSource(id, source);
   });
   el("open").addEventListener("click", () => {
     const {id} = view;
     const saved = activeRender(view)?.saved_export;
     if (!saved) return;
     close();
-    void window.ClipForgeEditorial?.focusPauseSource(id, {kind: "export", id: saved.id});
+    void window.ClipForgeEditorial?.focusSource(id, {kind: "export", id: saved.id});
   });
 
   window.ClipForgePauses = {selectProject, button, open, eligible};

@@ -131,6 +131,8 @@ def _source(connection, job, ref, workspace, *, for_pauses=False):
             selection = clip_package.export_selection(document, job_id, workspace).get("archive_selection")
             if not selection:
                 raise HTTPException(409, "La exportación todavía no está disponible.")
+    if item.get("audio_origin"):
+        raise HTTPException(422, "Elegí la fuente conservada de la variante de audio.")
     if item.get("pause_origin"):
         raise HTTPException(422, "Elegí una revisión de un recorte continuo.")
     try:

@@ -16,6 +16,7 @@
   <script src="/static/publication.js" defer></script>
   <script src="/static/translation.js" defer></script>
   <script src="/static/pauses.js" defer></script>
+  <script src="/static/audio-review.js" defer></script>
   <script src="/static/beta.js" defer></script>
 </head>
 <body class="beta">
@@ -483,6 +484,42 @@
         <div class="actions">
           <button id="pause-approve" type="button" hidden>Guardar y exportar variante</button>
           <button id="pause-open" type="button" class="secondary" hidden>Ver variante guardada</button>
+        </div>
+      </section>
+    </section>
+  </dialog>
+  <dialog id="audio-edit-dialog" class="panel beta-dialog" aria-labelledby="audio-edit-heading">
+    <div class="beta-panel-heading">
+      <h2 id="audio-edit-heading">Mejorar audio</h2>
+      <button id="audio-edit-close" type="button" class="secondary">Cerrar ajustes</button>
+    </div>
+    <p id="audio-edit-status" class="status beta-message" role="status"></p>
+    <section id="audio-edit-workspace" hidden>
+      <p id="audio-edit-source-detail" class="muted"></p>
+      <label class="beta-check"><input id="audio-edit-level-volume" type="checkbox">Nivelar volumen</label>
+      <label class="beta-check"><input id="audio-edit-reduce-noise" type="checkbox">Reducir ruido suavemente</label>
+      <div class="actions">
+        <button id="audio-edit-prepare" type="button">Preparar comparación</button>
+        <button id="audio-edit-source-open" type="button" class="secondary">Volver a la fuente</button>
+      </div>
+      <section class="editorial-review" aria-labelledby="audio-edit-comparison-heading">
+        <h3 id="audio-edit-comparison-heading">Comparar audio</h3>
+        <div class="actions">
+          <button id="audio-edit-original-select" type="button" class="secondary" aria-pressed="true">Escuchar original</button>
+          <button id="audio-edit-preview-select" type="button" class="secondary" aria-pressed="false" disabled>Escuchar resultado</button>
+          <button id="audio-edit-pause" type="button" class="secondary" disabled>Pausar</button>
+        </div>
+        <video id="audio-edit-original" playsinline preload="none" aria-label="Variante original"></video>
+        <video id="audio-edit-preview" playsinline preload="none" aria-label="Resultado de mejorar audio" hidden></video>
+        <label for="audio-edit-timeline">Posición en el clip</label>
+        <div class="audio-edit-timeline">
+          <input id="audio-edit-timeline" type="range" min="0" max="1" step="0.001" value="0">
+          <span id="audio-edit-position" class="muted" aria-hidden="true"></span>
+        </div>
+        <p id="audio-edit-playback-status" class="status beta-message" role="status"></p>
+        <div class="actions">
+          <button id="audio-edit-approve" type="button" hidden>Guardar y exportar variante</button>
+          <button id="audio-edit-open" type="button" class="secondary" hidden>Ver variante guardada</button>
         </div>
       </section>
     </section>

@@ -86,6 +86,16 @@ El resaltado E01 se mantiene donde las marcas remapeadas siguen siendo válidas.
 
 Las muestras WAV del original y del resultado permiten revisar los dos empalmes en los segundos 2,2 y 3,8 del resultado. La comparación técnica comprobó la sincronía. La escucha humana sigue pendiente. [Muestras de E03](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857)
 
+## Mejorar audio
+
+1. Abrí **Mis trabajos** y elegí una exportación terminada de 1 a 60 segundos. Podés usar una variante de **Revisar pausas**. En la tarjeta, abrí **Mejorar audio**.
+2. Marcá **Nivelar volumen**, **Reducir ruido suavemente** o ambas. Pulsá **Preparar comparación**. Si dejás ambas apagadas, se usa la fuente tal como está.
+3. Usá **Escuchar original** y **Escuchar resultado**. Ambos botones usan el mismo cabezal. Probá una sílaba suave, una respiración y un tramo con fondo. Para evaluar el ruido, ajustá el volumen de escucha para que la voz se oiga a un nivel similar.
+4. Si querés conservar el resultado, pulsá **Guardar y exportar variante**. Descargá el MP4 desde su tarjeta o incluí esa variante en el ZIP. Desde **Preparar textos para publicar**, podés reutilizar los textos de la fuente si todavía la describen.
+5. En **Reabrir ajustes de audio**, recuperá las opciones guardadas o volvé a la fuente. Cada conjunto de opciones se aplica sobre la misma fuente conservada.
+
+Enviá los comentarios por escrito por el canal acordado con la variante, el segundo aproximado y las opciones utilizadas.
+
 ## Base de continuidad y reversión de logos
 
 | Componente | Pin aceptado |

@@ -479,7 +479,7 @@
     }
   }
 
-  async function focusPauseSource(id, source) {
+  async function focusSource(id, source, selector = "[data-pause-settings], [data-pause-review], a") {
     const state = view;
     if (state?.id !== id || !source) return;
     if (source.kind === "draft") {
@@ -501,9 +501,9 @@
     const card = [...group.children].find(item => (item.dataset.exportId || item.dataset.clipFile) === source.id);
     if (card) {
       card.scrollIntoView({block: "nearest"});
-      card.querySelector("[data-pause-settings], [data-pause-review], a")?.focus({preventScroll: true});
+      (card.querySelector(selector) || card.querySelector("a"))?.focus({preventScroll: true});
     } else if (source.kind === "export") {
-      window.ClipForgeMvp?.focusExport(state.id, source.id, "[data-pause-review], a");
+      window.ClipForgeMvp?.focusExport(state.id, source.id, selector);
     }
   }
 
@@ -1565,6 +1565,10 @@
       + (item.logo ? " · Con logo" : "")
       + (item.status === "completed" && hasCues && item.options?.burn_subtitles ? " · Subtítulos incrustados" : ""), "muted"));
     if (item.status === "completed") {
+      if (item.audio_origin) {
+        card.dataset.audioVariant = "";
+        card.append(node("p", "Variante con audio mejorado · revisión fuente " + item.audio_origin.source.revision, "muted"));
+      }
       if (item.pause_origin) {
         card.dataset.pauseVariant = "";
         card.append(node("p", "Variante con pausas recortadas · revisión fuente " + item.pause_origin.source.revision, "muted"));
@@ -1600,18 +1604,20 @@
       }
       const publication = window.ClipForgePublication?.action(state.id, item.archive_selection, title);
       if (publication) links.append(publication);
-      if (!item.pause_origin && hasCues && item.archive_selection) {
+      const audio = window.ClipForgeAudioReview?.button(state.id, item);
+      if (audio) links.append(audio);
+      if (!item.audio_origin && !item.pause_origin && hasCues && item.archive_selection) {
         const translation = window.ClipForgeTranslation?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
         });
         if (translation) links.append(translation);
       }
-      if (item.pause_origin) {
+      if (!item.audio_origin && item.pause_origin) {
         const reopen = button("Reabrir ajustes de pausas", () => void window.ClipForgePauses?.open(
           state.id, item.pause_origin.source, false, item.pause_origin));
         reopen.dataset.pauseSettings = item.id;
         links.append(reopen);
-      } else if (item.archive_selection) {
+      } else if (!item.audio_origin && item.archive_selection) {
         const pause = window.ClipForgePauses?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
           start: item.start, end: item.end,
@@ -1635,7 +1641,7 @@
       const result = await request(state, "/exports");
       if (!visible(state)) return;
       const exports = result.exports.filter(item => idPattern.test(item.id)
-        && (idPattern.test(item.draft_id) || (item.pause_origin && item.status === "completed")));
+        && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")));
       window.ClipForgeZip?.syncExports(state.id, "editorial", exports);
       const key = JSON.stringify(exports.map(item => [item.id, item.status, item.archive_selection, item.archive_files]));
       el("output").hidden = !exports.length;
@@ -1773,7 +1779,7 @@
     if (!source.seeking && previewEnd !== null && source.currentTime >= previewEnd) stopPreview();
   });
 
-  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft, focusPauseSource};
+  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft, focusSource};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
     showCaptionSample, styleControls, fillStyleControls, editorStyle, mountCaptionStyles, mountColorControls, sourceTime,
     mountHighlightControls, mountCaptionHighlight, highlightExportText};

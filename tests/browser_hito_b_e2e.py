@@ -100,7 +100,8 @@ class BrowserHitoBTest(unittest.TestCase):
         assets = {"beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
                   "beta.css": "text/css", "account.css": "text/css", "transcript.js": "text/javascript",
-                  "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript"}
+                  "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript",
+                  "audio-review.js": "text/javascript"}
         if path == "/":
             route.fulfill(status=200, content_type="text/html", headers={"Content-Security-Policy": CSP},
                           body=(STATIC / "beta.html").read_bytes())
@@ -156,6 +157,11 @@ class BrowserHitoBTest(unittest.TestCase):
         if path == self.state.get("pause_fixture", {}).get("render", {}).get("preview_url"):
             self.serve_webm(route, FRAMING_WEBM)
             return
+        audio = self.state.get("audio_fixture")
+        if audio and path in audio["media"]:
+            audio["media_requests"].append((path, request.headers.get("range")))
+            self.serve_webm(route, FRAMING_WEBM)
+            return
         data, status = self.api(path, request)
         route.fulfill(status=status, content_type="application/json", body=json.dumps(data))
 
@@ -201,6 +207,9 @@ class BrowserHitoBTest(unittest.TestCase):
         pause_root = f"/jobs/{JOB}/pause-reviews"
         if path == pause_root or path.startswith(pause_root + "/"):
             return self.pause_api(path.removeprefix(pause_root), request)
+        audio_root = f"/jobs/{JOB}/audio-edits"
+        if path == audio_root or path.startswith(audio_root + "/"):
+            return self.audio_api(audio_root, path.removeprefix(audio_root), request)
         if path == "/environment":
             return {"environment": "INT", "revision": "b" * 40}, 200
         if path == "/auth/me":
@@ -1026,6 +1035,160 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(self.page.locator("#pause-open")).to_be_visible()
         self.page.locator("#pause-original-open").click()
         expect(source_text).to_have_value("Frase del original.")
+        self.assertEqual([], self.state["selection_posts"])
+        self.assertEqual([], self.state["publication_requests"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def audio_api(self, root, suffix, request):
+        fixture = self.state["audio_fixture"]
+        source = fixture["source"]
+        method = request.method
+        if not suffix and method == "GET":
+            self.assertEqual({"source_id": [source["id"]], "revision": [str(source["revision"])]},
+                             parse_qs(urlsplit(request.url).query))
+            return {"source": source, "edits": list(fixture["edits"].values())}, 200
+        if not suffix and method == "POST":
+            body = request.post_data_json
+            fixture["prepared"].append(body)
+            self.assertEqual((source["id"], source["revision"]), (body["source_id"], body["revision"]))
+            settings = {key: body[key] for key in ("level_volume", "reduce_noise")}
+            index = int(settings["level_volume"]) + 2 * int(settings["reduce_noise"])
+            edit_id = str(3 + index) * 32
+            result = f"{root}/{edit_id}/preview"
+            fixture["media"].add(result)
+            unchanged = not any(settings.values())
+            edit = {"id": edit_id, "source": source, "settings": settings, "status": "completed" if unchanged else "queued",
+                    "preview_url": result if unchanged else None, "source_only": unchanged,
+                    "saved_export": {"id": source["id"], "revision": source["revision"]} if unchanged else None}
+            if body.get("retry"):
+                self.assertEqual("failed", fixture["edits"][edit_id]["status"])
+                fixture["edits"][edit_id] = edit
+            fixture["edits"].setdefault(edit_id, edit)
+            return fixture["edits"][edit_id], 202
+        edit_id = suffix.split("/")[1]
+        edit = fixture["edits"][edit_id]
+        if suffix == "/" + edit_id and method == "GET":
+            if edit["status"] == "queued" and fixture.pop("fail_next", False):
+                edit.update(status="failed", error="No se pudo preparar la comparación.")
+            elif edit["status"] == "queued":
+                edit.update(status="running", stage="analyzing")
+            elif edit.get("stage") == "analyzing":
+                edit.update(stage="preparing")
+            elif edit.get("stage") == "preparing":
+                edit.update(status="completed", stage=None, preview_url=f"{root}/{edit_id}/preview")
+            return edit, 200
+        if suffix == "/" + edit_id + "/approve" and method == "POST":
+            self.assertEqual({}, request.post_data_json)
+            self.assertEqual("completed", edit["status"])
+            fixture["approved"].append(edit_id)
+            base = fixture["export"]
+            self.state["approved"][edit_id] = {
+                **base, "id": edit_id, "title": base["title"] + " · Audio", "archive_kind": "audio",
+                "archive_selection": f"export:{edit_id}:1",
+                "audio_origin": {"edit_id": edit_id, "source": source, "settings": edit["settings"], "profile": "fixture"},
+            }
+            edit["saved_export"] = {"id": edit_id, "revision": 1}
+            return edit, 200
+        self.fail("Unexpected E04 browser request " + method + " " + suffix)
+
+    def test_audio_compares_at_one_position_and_reopens_the_exact_paused_source(self):
+        export_id = "2" * 32
+        original_path = f"/jobs/{JOB}/exports/{export_id}/files/clip.mp4"
+        source = {"id": export_id, "revision": 1, "title": "Versión con pausas recortadas", "duration": 1.2,
+                  "media_url": original_path + "?inline=true"}
+        source_export = {"id": export_id, "status": "completed", "draft_revision": 1,
+                         "start": 12, "end": 72.5, "duration": source["duration"], "title": source["title"],
+                         "archive_selection": f"export:{export_id}:1", "archive_files": ["mp4", "srt", "vtt"],
+                         "pause_origin": {"source": {"kind": "draft", "id": DRAFT, "revision": 1}}}
+        fixture = {"source": source, "export": source_export, "edits": {}, "prepared": [], "approved": [],
+                   "media": {original_path}, "media_requests": []}
+        self.state.update(status="completed", audio_fixture=fixture, approved={1: source_export})
+        self.page.set_viewport_size({"width": 375, "height": 760})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.locator("#editorial-heading").click()
+        self.page.locator(f'[data-improve-audio="{export_id}"]').click()
+        dialog = self.page.get_by_role("dialog", name="Mejorar audio")
+        level = dialog.get_by_label("Nivelar volumen")
+        noise = dialog.get_by_label("Reducir ruido suavemente")
+        prepare = dialog.get_by_role("button", name="Preparar comparación", exact=True)
+        expect(level).not_to_be_checked()
+        expect(noise).not_to_be_checked()
+        prepare.click()
+        expect(dialog.locator("#audio-edit-status")).to_have_text(
+            "Resultado disponible. Se reutiliza la fuente con sus ajustes originales.")
+        expect(dialog.get_by_role("button", name="Guardar y exportar variante")).to_be_hidden()
+        level.check()
+        noise.check()
+        self.assertEqual([{"source_id": export_id, "revision": 1, "level_volume": False, "reduce_noise": False}],
+                         fixture["prepared"])
+        prepare.click()
+        status = dialog.locator("#audio-edit-status")
+        for stage in ("En espera de procesamiento.", "Analizando audio.", "Preparando comparación."):
+            expect(status).to_have_text(stage)
+        expect(status).to_contain_text("Resultado disponible.")
+        original, preview = dialog.locator("#audio-edit-original"), dialog.locator("#audio-edit-preview")
+        play_original = dialog.get_by_role("button", name="Escuchar original")
+        play_preview = dialog.get_by_role("button", name="Escuchar resultado")
+        seek = dialog.get_by_role("slider", name="Posición en el clip")
+        seek.evaluate("node => { node.value = 0.2; node.dispatchEvent(new Event('input', {bubbles: true})); }")
+        play_original.click()
+        self.page.wait_for_function("""() => {
+            const video = document.querySelector('#audio-edit-original');
+            return video.readyState >= 2 && !video.seeking && video.currentTime >= 0.19;
+        }""")
+        dialog.get_by_role("button", name="Pausar", exact=True).click()
+        seek.evaluate("node => { node.value = 0.2; node.dispatchEvent(new Event('input', {bubbles: true})); }")
+        play_preview.click()
+        self.page.wait_for_function("""() => {
+            const video = document.querySelector('#audio-edit-preview');
+            return video.readyState >= 2 && !video.seeking && video.currentTime >= 0.19;
+        }""")
+        expect(original).to_be_hidden()
+        expect(preview).to_be_visible()
+        self.assertTrue(original.evaluate("video => video.paused"))
+        self.assertTrue(any(header.startswith("bytes=") for _, header in fixture["media_requests"] if header))
+        self.assertTrue(dialog.evaluate(
+            "box => box.getBoundingClientRect().right <= innerWidth && box.scrollWidth <= box.clientWidth + 1"))
+        approve = dialog.get_by_role("button", name="Guardar y exportar variante")
+        noise.uncheck()
+        expect(approve).to_be_hidden()
+        noise.check()
+        expect(approve).to_be_visible()
+        edit_id = "6" * 32
+        asset = f"/jobs/{JOB}/audio-edits/{edit_id}/preview"
+        expect(preview).to_have_attribute("src", asset)
+        approve.click()
+        expect(preview).to_have_attribute("src", asset)
+        dialog.get_by_role("button", name="Ver variante guardada").click()
+        saved = self.page.locator("[data-audio-variant]")
+        expect(saved).to_be_visible()
+        expect(saved.get_by_role("link", name="Descargar MP4 editado")).to_have_attribute(
+            "href", f"/jobs/{JOB}/exports/{edit_id}/files/clip.mp4")
+        expect(saved.get_by_role("button", name="Reabrir ajustes de pausas")).to_have_count(0)
+        self.page.set_viewport_size({"width": 1280, "height": 850})
+        self.page.reload()
+        self.page.locator("#editorial-heading").click()
+        saved.get_by_role("button", name="Reabrir ajustes de audio").click()
+        expect(level).to_be_checked()
+        expect(noise).to_be_checked()
+        expect(original).to_be_visible()
+        expect(dialog.get_by_role("button", name="Ver variante guardada")).to_be_visible()
+        dialog.get_by_role("button", name="Volver a la fuente").click()
+        expect(self.page.locator(f'[data-improve-audio="{export_id}"]')).to_be_focused()
+        self.assertEqual(2, len(fixture["prepared"]))
+        self.assertEqual([edit_id], fixture["approved"])
+        fixture["fail_next"] = True
+        self.page.locator(f'[data-improve-audio="{export_id}"]').click()
+        noise.check()
+        prepare.click()
+        retry = dialog.get_by_role("button", name="Reintentar preparación")
+        expect(retry).to_be_enabled()
+        expect(status).to_have_text("No se pudo preparar la comparación.")
+        self.assertEqual(3, len(fixture["prepared"]))
+        retry.click()
+        expect(status).to_have_text("En espera de procesamiento.")
+        self.assertEqual({**fixture["prepared"][-2], "retry": True}, fixture["prepared"][-1])
         self.assertEqual([], self.state["selection_posts"])
         self.assertEqual([], self.state["publication_requests"])
         self.assertEqual([], self.errors)

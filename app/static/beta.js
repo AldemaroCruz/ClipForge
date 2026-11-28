@@ -479,6 +479,7 @@ async function initBeta() {
     window.ClipForgePublication?.selectProject(zipProject || null);
     window.ClipForgeTranslation?.selectProject(zipProject || null);
     window.ClipForgePauses?.selectProject(zipProject || null);
+    window.ClipForgeAudioReview?.selectProject(zipProject || null);
     window.ClipForgeMvp?.selectJob(job);
     window.ClipForgeEditorial?.selectJob(job);
     window.ClipForgeTranscript?.selectJob(job);

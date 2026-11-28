@@ -123,7 +123,8 @@
     const previous = saved.reused_from;
     el("saved").textContent = "Revisión " + saved.revision + " guardada para el paquete."
       + (previous ? " Reutiliza la revisión " + previous.revision
-        + (previous.pause_edit ? " de la versión fuente del recorte. Revisá que los textos se ajusten al clip editado."
+        + (previous.audio_edit ? " de la variante fuente del audio."
+          : previous.pause_edit ? " de la versión fuente del recorte. Revisá que los textos se ajusten al clip editado."
           : previous.translated_subtitles ? " de la exportación fuente y conserva el idioma de esos textos."
           : " de otra exportación del mismo contenido.") : "");
     updateIndex(state, [{selection: state.selection, revision: saved.revision}]);
@@ -137,7 +138,8 @@
       button.className = "secondary";
       button.dataset.publicationReuse = item.selection;
       button.textContent = "Reutilizar revisión " + item.revision + " · " + (item.title || "Textos guardados");
-      if (item.pause_edit) button.textContent += " · Versión fuente del recorte";
+      if (item.audio_edit) button.textContent += " · Variante fuente del audio";
+      else if (item.pause_edit) button.textContent += " · Versión fuente del recorte";
       else if (item.translated_subtitles) {
         const name = window.ClipForgeTranslation?.language(item.language) || item.language;
         button.textContent += " · Exportación fuente · " + name;

@@ -21,6 +21,7 @@ from .cloud.migrate_beta import (
 from .cloud.migrate_project_deletions import project_deletion_schema_ready
 from .cloud.migrate_translation import translation_schema_ready
 from .cloud.migrate_pauses import pause_schema_ready
+from .cloud.migrate_audio_edits import audio_edit_schema_ready
 from .cloud.migrate_word_highlight import caption_highlight_schema_ready
 from .cloud.pilot import router as pilot_router
 from .cloud.router import reconcile_project_cleanups, router as media_router
@@ -88,6 +89,8 @@ media_gets = {
     "/jobs/{job_id}/pause-reviews", "/jobs/{job_id}/pause-reviews/{review_id}",
     "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}",
     "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/preview",
+    "/jobs/{job_id}/audio-edits", "/jobs/{job_id}/audio-edits/{edit_id}",
+    "/jobs/{job_id}/audio-edits/{edit_id}/preview",
 }
 media_posts = {
     "/jobs/{job_id}/caption-highlight",
@@ -98,6 +101,7 @@ media_posts = {
     "/jobs/{job_id}/subtitle-translations/{run_id}/draft",
     "/jobs/{job_id}/pause-reviews", "/jobs/{job_id}/pause-reviews/{review_id}/renders",
     "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/approve",
+    "/jobs/{job_id}/audio-edits", "/jobs/{job_id}/audio-edits/{edit_id}/approve",
     "/jobs/{job_id}/exports/{export_id}/retry",
     "/jobs/{job_id}/selections/preview", "/jobs/{job_id}/selections",
     "/jobs/{job_id}/selections/{run_id}/candidates/{candidate_id}/draft",
@@ -158,6 +162,7 @@ def health():
                     and alignment_schema_ready(connection) and publication_schema_ready(connection)
                     and caption_highlight_schema_ready(connection) and translation_schema_ready(connection)
                     and pause_schema_ready(connection)
+                    and audio_edit_schema_ready(connection)
                     and database_ready()):
                 return {"status": "ok", "profile": "int-beta"}
     except (SQLAlchemyError, AuthConfigurationError):

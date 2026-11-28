@@ -43,12 +43,12 @@ output="${DESTDIR:-}/opt/clipforge/media"
   --pkg-config-flags=--static \
   --disable-doc --disable-debug --disable-autodetect --disable-everything --disable-x86asm \
   --disable-network --disable-ffplay --enable-ffmpeg --enable-ffprobe --enable-gpl --enable-libx264 --enable-libass \
-  --enable-zlib --enable-protocol=file,pipe --enable-demuxer=mov,image_png_pipe --enable-muxer=mp4,pcm_s16le \
+  --enable-zlib --enable-protocol=file,pipe --enable-demuxer=mov,image_png_pipe --enable-muxer=mp4,pcm_s16le,null \
   --enable-decoder=h264,aac,png --enable-encoder=libx264,aac,pcm_s16le --enable-parser=h264,aac \
-  --enable-filter=scale,setsar,setpts,pad,asetpts,aresample,aformat,format,fps,transpose,hflip,vflip,rotate,ass,split,gblur,overlay,colorchannelmixer,asplit,trim,atrim,afade,concat
+  --enable-filter=scale,setsar,setpts,pad,asetpts,aresample,aformat,format,fps,transpose,hflip,vflip,rotate,ass,split,gblur,overlay,colorchannelmixer,asplit,trim,atrim,afade,concat,loudnorm,volume,afftdn,apad
 make -j "$(nproc)"
 filters="$(./ffmpeg -hide_banner -filters)"
-for filter in overlay colorchannelmixer split gblur fps aresample setpts asetpts asplit trim atrim afade concat; do
+for filter in overlay colorchannelmixer split gblur fps aresample setpts asetpts asplit trim atrim afade concat loudnorm volume afftdn apad; do
     grep -Eq "^[[:space:].A-Z]+[[:space:]]${filter}[[:space:]]+" <<< "$filters"
 done
 grep -Eq '^[[:space:]]+D[[:space:]]+png_pipe[[:space:]]+' <<< "$(./ffmpeg -hide_banner -demuxers)"

@@ -98,12 +98,26 @@ def pause_stem(item):
     return None
 
 
+def audio_stem(item):
+    identity = item.get("id", "")
+    origin = item.get("audio_origin", {})
+    if isinstance(identity, str) and DOCUMENT_ID.fullmatch(identity) and origin.get("edit_id") == identity:
+        return f"audio_{identity}"
+    return None
+
+
+def export_stem(item):
+    return audio_stem(item) or pause_stem(item) or translated_stem(item)
+
+
 def _completed_export(document):
     item = document["payload"]
     if item.get("status") != "completed" or item.get("clip_captions") is True:
         return None, {}
     draft_id = item.get("draft_id")
-    if item.get("pilot") is True and pause_stem(item):
+    if item.get("pilot") is True and audio_stem(item):
+        kind = "audio"
+    elif item.get("pilot") is True and pause_stem(item):
         kind = "pauses"
     elif item.get("pilot") is True and isinstance(draft_id, str) and DOCUMENT_ID.fullmatch(draft_id):
         kind = "translation" if translated_stem(item) else "editorial"
@@ -129,7 +143,9 @@ def export_selection(document, job_id, workspace_id):
     except HTTPException:
         return {}
     result = {"archive_selection": f"export:{export_id}:{document['revision']}", "archive_files": list(objects)}
-    if pause_stem(document["payload"]):
+    if audio_stem(document["payload"]):
+        result["archive_kind"] = "audio"
+    elif pause_stem(document["payload"]):
         result["archive_kind"] = "pauses"
     elif translated_stem(document["payload"]):
         result["archive_kind"] = "translation"
@@ -173,22 +189,24 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                 export_kind, objects = _completed_export(export)
                 if export["revision"] != item.revision or export["payload"].get("id") != item.output_id or not objects:
                     raise HTTPException(409, "Cambió una exportación seleccionada. Actualizá la lista y volvé a seleccionarla.")
-                stem = pause_stem(export["payload"]) or translated_stem(export["payload"]) or f"{export_kind}_{item.output_id}"
+                payload = export["payload"]
+                stem = export_stem(payload) or f"{export_kind}_{item.output_id}"
                 entry = {
                     "kind": export_kind, "export_id": item.output_id, "revision": item.revision, "files": files,
                 }
-                if export_kind == "translation":
-                    origin = export["payload"]["translation_origin"]
+                if origin := payload.get("translation_origin"):
                     entry.update(subtitle_language=origin["target_language"], audio_language=origin["audio_language"],
                                  translation_run_id=origin["run_id"], source=origin["source"])
-                if export_kind == "pauses":
-                    paused = export["payload"]["pause_origin"]
+                if paused := payload.get("pause_origin"):
                     entry.update(source=paused["source"], source_generation=paused["source_generation"],
                                  plan=paused["plan"], subtitle_alignment=paused["subtitle_alignment"],
-                                 audio_language=export["payload"].get("audio_language"),
-                                 subtitle_language=export["payload"].get("subtitle_language"))
+                                 audio_language=payload.get("audio_language"),
+                                 subtitle_language=payload.get("subtitle_language"))
                     if "translation_source" in paused:
                         entry["translation_source"] = paused["translation_source"]
+                if export_kind == "audio":
+                    audio = payload["audio_origin"]
+                    entry["audio"] = {key: audio[key] for key in ("edit_id", "source", "settings", "profile")}
                 export_provenance.append(entry)
             folder = ""
             text_content = None

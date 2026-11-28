@@ -34,10 +34,12 @@ from . import project_deletion
 from . import repository as repo
 from . import storage
 from .worker_measurements import (
-    CLAIM_ENV, DRAIN_TO_CLAIM_ENV, ENTRY_ENV, IMPORTS_END_ENV, IMPORTS_TO_DRAIN_ENV, IMPORT_SECONDS_ENV,
-    MODULE_ENTRY_ENV, SAMPLE_INTERVAL_SECONDS, SCRATCH_ENV, SCRATCH_PREFIX, WorkerMeasurements,
+    CLAIM_ENV, DRAIN_TO_CLAIM_ENV, ENTRY_ENV, IDLE_BEFORE_CLAIM_ENV, IMPORTS_END_ENV,
+    IMPORTS_TO_DRAIN_ENV, IMPORT_SECONDS_ENV, MODULE_ENTRY_ENV, SAMPLE_INTERVAL_SECONDS,
+    SCRATCH_ENV, SCRATCH_PREFIX, TASK_ORDINAL_ENV, WorkerMeasurements,
     completed_receipt, record_stage, scratch_context, startup_identity, startup_markers,
 )
+from .worker_reuse import BETA_CLAIM_LOCK, IDLE_BUDGET_SECONDS, REUSE_MAX_AGE_SECONDS, IdleWindow, idle_window
 
 IMPORTS_END_EPOCH = time.time()
 IMPORTS_END_MONOTONIC = time.monotonic()
@@ -60,10 +62,7 @@ def _terminate(child):
         child.wait(timeout=5)
 
 
-BETA_CLAIM_LOCK = 1837086411
-
-
-def _claim(connection, job_id=None):
+def _claim(connection, job_id=None, *, reuse=None):
     beta = beta_enabled()
     # The legacy supervisor holds the exclusive form. After losing its lock a
     # disconnected peer may retain a valid lease, so also check the task rows.
@@ -83,7 +82,7 @@ def _claim(connection, job_id=None):
             WHERE t.status='running' AND (t.lease_until IS NULL OR t.lease_until<=clock_timestamp())
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
             ORDER BY t.created_at,t.id LIMIT :limit FOR UPDATE OF t SKIP LOCKED
             """), {**profile, "limit": BETA_WORKER_CONCURRENCY if beta else 1}).mappings().all()
@@ -104,6 +103,10 @@ def _claim(connection, job_id=None):
                 from .pauses import failure
 
                 failure(item, "WORKER_INTERRUPTED")
+            elif kind == "audio_render":
+                from .audio_edits import failure
+
+                failure(item, "WORKER_INTERRUPTED")
             elif kind == "alignment":
                 repo.alignment_failure(item, "WORKER_INTERRUPTED")
             else:
@@ -117,13 +120,15 @@ def _claim(connection, job_id=None):
                     WHERE NOT (t.status='cancelled' AND p.deletion_started_at IS NOT NULL)
                       AND NOT (COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)
                       AND (t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                      'pause_analysis','pause_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
+                                      'pause_analysis','pause_render','audio_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
                 FROM cloud_tasks t
                 JOIN auth_projects p ON p.id=t.job_id
                 LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
                 LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
                 WHERE t.status IN ('running','cancelled') AND t.lease_until>clock_timestamp()
                 """)).one()
+            if (other_profile or active >= BETA_WORKER_CONCURRENCY) and reuse:
+                reuse.clear(connection)
             if other_profile:
                 return "wait"
             if active >= BETA_WORKER_CONCURRENCY:
@@ -138,7 +143,7 @@ def _claim(connection, job_id=None):
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE t.status='queued' AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
               AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
               AND (NOT COALESCE(e.payload->'clip_captions'=CAST('true' AS jsonb),false) OR NOT EXISTS (
@@ -150,7 +155,11 @@ def _claim(connection, job_id=None):
             LIMIT 1 FOR UPDATE OF t SKIP LOCKED
             """), {**profile, "deferred": deferred}).mappings().first()
         if row is None:
-            return None
+            return "idle" if reuse and reuse.wait(connection) else None
+        if reuse:
+            # Claim once more before closing, even just after the deadline.
+            # A dispatch may have observed our slot and committed work.
+            reuse.claim(connection)
         return dict(c.execute(text("UPDATE cloud_tasks SET status='running',fence=fence+1,lease_until=clock_timestamp()+interval '60 seconds',updated_at=clock_timestamp() WHERE id=:i RETURNING *"), {"i": row["id"]}).mappings().one())
 
 
@@ -169,7 +178,7 @@ def cleanup_failed():
               AND (NOT :beta OR to_jsonb(p)->>'deletion_started_at' IS NULL)
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             ORDER BY t.created_at LIMIT 100
             """), {"beta": beta_enabled()}).mappings().all()
     for task in tasks:
@@ -265,20 +274,26 @@ def drain(max_tasks=None, recovery=None):
     cfg = settings()
     if not enabled():
         raise ValueError("Worker requires the explicit cloud backend")
-    completed = 0
+    completed = claimed = 0
+    outcome = "failed"
     child = None
     interrupted = False
     previous = {}
     beta = beta_enabled()
     execution = os.getenv("CLOUD_RUN_EXECUTION")
     identity = startup_identity()
+    reuse_seconds = idle_window(cfg) if beta and recovery is None and max_tasks is None else 0
+    reuse = IdleWindow(reuse_seconds, started_monotonic) if reuse_seconds else None
     import_seconds = round(IMPORTS_END_MONOTONIC - MODULE_ENTRY_MONOTONIC, 6)
     imports_to_drain = round(started_monotonic - IMPORTS_END_MONOTONIC, 6)
     if beta and execution:
         print(json.dumps({"event": "worker_started", "execution": execution, **identity, **startup_markers(),
                           "module_entry_epoch": MODULE_ENTRY_EPOCH,
                           "imports_end_epoch": IMPORTS_END_EPOCH, "supervisor_entry_epoch": started_at,
-                          "import_seconds": import_seconds, "imports_to_drain_seconds": imports_to_drain}), flush=True)
+                          "import_seconds": import_seconds, "imports_to_drain_seconds": imports_to_drain,
+                          "reuse_window_seconds": reuse_seconds,
+                          "reuse_idle_budget_seconds": IDLE_BUDGET_SECONDS if reuse else 0,
+                          "reuse_max_age_seconds": REUSE_MAX_AGE_SECONDS if reuse else 0}), flush=True)
     # The exact recovery command reserves and claims its target exclusively
     # so a normal shared supervisor cannot claim it between those operations.
     shared = beta and recovery is None
@@ -304,13 +319,18 @@ def drain(max_tasks=None, recovery=None):
                     if not prepare_recovery(recover_job, generation):
                         return {"status": "already_completed", "job_id": recover_job}
                 while max_tasks is None or completed < max_tasks:
-                    task = _claim(lock, recover_job) if recover_job else _claim(lock)
+                    task = _claim(lock, recover_job, reuse=reuse if completed else None)
+                    if task == "idle":
+                        time.sleep(reuse.poll_delay())
+                        continue
                     if task == "wait":
                         time.sleep(1)
                         continue
                     if task is None:
                         cleanup_failed()
                         break
+                    claimed += 1
+                    idle_before_claim = round(reuse.before_claim, 6) if reuse else 0.0
                     if beta and execution:
                         claimed_at = task["updated_at"].timestamp()
                         claim_elapsed = round(time.monotonic() - started_monotonic, 6)
@@ -318,6 +338,8 @@ def drain(max_tasks=None, recovery=None):
                             "event": "worker_claim", "execution": execution, **identity, "job_id": task["job_id"],
                             "task_id": task["id"], "item_id": task["item_id"], "kind": task["kind"],
                             "fence": task["fence"], "worker_started_epoch": started_at, "claim_epoch": claimed_at,
+                            "enqueued_epoch": task["created_at"].timestamp(), "worker_task_ordinal": claimed,
+                            "worker_idle_before_claim_seconds": idle_before_claim,
                             "drain_to_claim_return_seconds": claim_elapsed,
                         }), flush=True)
                     command = [sys.executable, "-m", "app.cloud.worker", "--execute", task["id"], "--fence", str(task["fence"])]
@@ -330,10 +352,11 @@ def drain(max_tasks=None, recovery=None):
                             MODULE_ENTRY_ENV: str(MODULE_ENTRY_EPOCH), IMPORTS_END_ENV: str(IMPORTS_END_EPOCH),
                             IMPORT_SECONDS_ENV: str(import_seconds), IMPORTS_TO_DRAIN_ENV: str(imports_to_drain),
                             DRAIN_TO_CLAIM_ENV: str(claim_elapsed),
+                            IDLE_BEFORE_CLAIM_ENV: str(idle_before_claim), TASK_ORDINAL_ENV: str(claimed),
                         })
                     measurements = (WorkerMeasurements(scratch.name, task, execution)
                                     if beta and execution and task["kind"] in {
-                                        "process", "export", "alignment", "pause_analysis", "pause_render",
+                                        "process", "export", "alignment", "pause_analysis", "pause_render", "audio_render",
                                     } else None)
                     status = "interrupted"
                     try:
@@ -382,10 +405,24 @@ def drain(max_tasks=None, recovery=None):
                 if child is not None:
                     _terminate(child)
                 if not lock.invalidated:
-                    lock.execute(text(release), {"i": repo.GLOBAL_LOCK})
+                    try:
+                        if reuse:
+                            reuse.clear(lock)
+                        lock.execute(text(release), {"i": repo.GLOBAL_LOCK})
+                    except Exception:
+                        lock.invalidate()
+                        raise
+        outcome = "drained"
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
+        if beta and execution:
+            print(json.dumps({
+                "event": "worker_execution_finished", "execution": execution, **identity,
+                "status": "interrupted" if interrupted else outcome, "tasks_claimed": claimed,
+                "tasks_finished": completed, "idle_seconds": round(reuse.seconds_used, 6) if reuse else 0.0,
+                "supervisor_seconds": round(time.monotonic() - started_monotonic, 6),
+            }), flush=True)
     if recovery:
         item = repo.document(recover_job)["payload"]
         report = {"status": item["status"], "job_id": recover_job, "clips": len(item["clips"]),
@@ -471,7 +508,8 @@ def execute(task_id, fence):
         task = c.execute(text("""
             SELECT t.*,p.workspace_id,
                 EXTRACT(EPOCH FROM CASE WHEN o.last_error IS NULL THEN o.dispatched_at END)::float8 AS dispatch_ack_epoch,
-                CASE WHEN o.last_error IS NULL THEN o.operation_name END AS dispatch_operation
+                CASE WHEN o.last_error IS NULL THEN o.operation_name END AS dispatch_operation,
+                o.attempts AS dispatch_attempt
             FROM cloud_tasks t
             LEFT JOIN cloud_outbox o ON o.task_id=t.id
             JOIN auth_projects p ON p.id=t.job_id
@@ -480,7 +518,7 @@ def execute(task_id, fence):
             WHERE t.id=:i AND t.fence=:f AND t.status='running' AND t.lease_until>clock_timestamp()
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             """), {"i": task_id, "f": fence, "beta": beta_enabled()}).mappings().first()
         if task is None:
             raise RuntimeError("Task lease unavailable")
@@ -499,6 +537,9 @@ def execute(task_id, fence):
         return execute_task(task, workspace)
     if task["kind"] in {"pause_analysis", "pause_render"}:
         from .pauses import execute_task
+        return execute_task(task, workspace)
+    if task["kind"] == "audio_render":
+        from .audio_edits import execute_task
         return execute_task(task, workspace)
     # Offline weights are compulsory for automatic cloud transcription.
     if not cfg.local_test and not os.getenv("CLIPFORGE_MODEL_LOCK"):

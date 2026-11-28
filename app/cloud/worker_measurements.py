@@ -21,11 +21,14 @@ PYTHON_LAUNCH_ENV = "CLIPFORGE_WORKER_PYTHON_LAUNCH_EPOCH"
 IMPORT_SECONDS_ENV = "CLIPFORGE_WORKER_IMPORT_SECONDS"
 IMPORTS_TO_DRAIN_ENV = "CLIPFORGE_WORKER_IMPORTS_TO_DRAIN_SECONDS"
 DRAIN_TO_CLAIM_ENV = "CLIPFORGE_WORKER_DRAIN_TO_CLAIM_SECONDS"
+IDLE_BEFORE_CLAIM_ENV = "CLIPFORGE_WORKER_IDLE_BEFORE_CLAIM_SECONDS"
+TASK_ORDINAL_ENV = "CLIPFORGE_WORKER_TASK_ORDINAL"
 SCRATCH_PREFIX = "clipforge-worker-"
 SAMPLE_INTERVAL_SECONDS = 2
 CGROUP = Path("/sys/fs/cgroup")
 PROC = Path("/proc")
-STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection", "analyze", "render", "publish"}
+STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection",
+          "analyze", "render", "audio_processing", "publish"}
 
 
 def scratch_context():
@@ -155,7 +158,8 @@ def _local_startup_seconds():
     timings = {}
     for key, variable in (("python_module_to_imports_complete", IMPORT_SECONDS_ENV),
                           ("imports_complete_to_drain", IMPORTS_TO_DRAIN_ENV),
-                          ("drain_to_claim_return", DRAIN_TO_CLAIM_ENV)):
+                          ("drain_to_claim_return", DRAIN_TO_CLAIM_ENV),
+                          ("worker_idle_before_claim_seconds", IDLE_BEFORE_CLAIM_ENV)):
         try:
             value = float(os.getenv(variable, ""))
         except ValueError:
@@ -182,6 +186,11 @@ def completed_receipt(directory, task, timings):
     operation = task.get("dispatch_operation") or ""
     startup = {"module_entry_epoch": _env_epoch(MODULE_ENTRY_ENV), "imports_end_epoch": _env_epoch(IMPORTS_END_ENV),
                **startup_identity(), **startup_markers()}
+    ordinal = os.getenv(TASK_ORDINAL_ENV, "")
+    if re.fullmatch(r"[1-9][0-9]{0,4}", ordinal):
+        startup["worker_task_ordinal"] = int(ordinal)
+    if type(task.get("dispatch_attempt")) is int:
+        startup["dispatch_attempt"] = task["dispatch_attempt"]
     if local_seconds := _local_startup_seconds():
         startup["monotonic_seconds"] = local_seconds
     if re.fullmatch(r"projects/(?:clipforgebeta2|816643438938)/locations/us-central1/operations/[a-z0-9-]{8,80}", operation):

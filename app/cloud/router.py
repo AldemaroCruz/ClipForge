@@ -21,7 +21,7 @@ from ..editorial import EditorialContent, DraftUpdate, ProjectName, RangeChange,
 from ..logo_placement import LogoPlacement
 from ..presentation import Presentation, ExportRequest, separate_highlight
 from ..subtitles import SubtitleError, cues_from_segments, to_srt, to_vtt, validate_cues
-from . import caption_styles, clip_captions, clip_package, creator_logos, pauses, project_deletion, publication, transcript_selection, translation
+from . import audio_edits, caption_styles, clip_captions, clip_package, creator_logos, pauses, project_deletion, publication, transcript_selection, translation
 from . import word_highlight
 from . import editorial_selection as selection
 from . import repository as repo
@@ -433,6 +433,38 @@ def pause_preview_file(job_id: str, review_id: str, render_id: str, request: Req
              dependencies=[Depends(_int_product_route)])
 def approve_pause_export(job_id: str, review_id: str, render_id: str, request: Request):
     return pauses.approve(job_id, review_id, render_id, request.state.principal, VERSION)
+
+
+@router.get("/jobs/{job_id}/audio-edits", dependencies=[Depends(_int_product_route)])
+def audio_edit_index(job_id: str, source_id: str, revision: int, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return audio_edits.index(job_id, source_id, revision, request.state.principal)
+
+
+@router.post("/jobs/{job_id}/audio-edits", status_code=202, dependencies=[Depends(_int_product_route)])
+def prepare_audio_edit(job_id: str, payload: audio_edits.EditRequest, request: Request):
+    item = audio_edits.prepare(job_id, payload, request.state.principal)
+    return _dispatch(item) if item["status"] == "queued" else item
+
+
+@router.get("/jobs/{job_id}/audio-edits/{edit_id}", dependencies=[Depends(_int_product_route)])
+def audio_edit_status(job_id: str, edit_id: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    item = audio_edits.read(job_id, edit_id, request.state.principal)
+    if _needs_dispatch(job_id, audio_edits.KIND, [item]):
+        _dispatch({})
+    return item
+
+
+@router.get("/jobs/{job_id}/audio-edits/{edit_id}/preview", dependencies=[Depends(_int_product_route)])
+def audio_edit_preview(job_id: str, edit_id: str, request: Request):
+    asset = audio_edits.preview_asset(job_id, edit_id, request.state.principal)
+    return _stream(asset, request, "comparacion-audio.mp4", True, chunk_large=True)
+
+
+@router.post("/jobs/{job_id}/audio-edits/{edit_id}/approve", dependencies=[Depends(_int_product_route)])
+def approve_audio_edit(job_id: str, edit_id: str, request: Request):
+    return audio_edits.approve(job_id, edit_id, request.state.principal, VERSION)
 
 
 @router.put("/jobs/{job_id}/clips/{filename}/captions", status_code=202, dependencies=[Depends(_int_product_route)])
@@ -952,8 +984,8 @@ def export_file(job_id: str, export_id: str, filename: str, request: Request, in
         raise HTTPException(409, "La variante todavía no está disponible")
     if filename not in doc["manifest"]:
         raise HTTPException(404, "Archivo no encontrado")
-    translated_stem = clip_package.pause_stem(doc["payload"]) or clip_package.translated_stem(doc["payload"])
-    download_name = f"{translated_stem}.{filename.rsplit('.', 1)[1]}" if translated_stem else filename
+    stem = clip_package.export_stem(doc["payload"])
+    download_name = f"{stem}.{filename.rsplit('.', 1)[1]}" if stem else filename
     return _stream(doc["manifest"][filename], request, download_name, inline)
 
 
