@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import os
+import re
 import secrets
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
@@ -13,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.schema import DropSchema
 
-from app import auth
+from app import auth, int_beta, int_beta_proxy
 from app.auth_db import reset_engine
 from app.cloud import clip_package, migrate_beta, pauses, project_deletion, publication, repository as repo, storage, worker
 from app.presentation import Presentation
@@ -24,6 +25,25 @@ CUES = [{"start": .5, "end": 6, "text": "Elena no vendió el atlas."},
         {"start": 6.2, "end": 7.6, "text": "Conservó tres cajas."}]
 CANDIDATES = [{"id": "p1", "start": 122.1, "end": 122.8},
               {"id": "p2", "start": 124.2, "end": 124.7}]
+
+
+class PausePortalRoutesTests(TestCase):
+    def test_int_mounts_only_the_pause_routes_and_streams_the_preview(self):
+        root = "/jobs/{job_id}/pause-reviews"
+        review = root + "/{review_id}"
+        render = review + "/renders/{render_id}"
+        mounted = {(route.path, method) for route in int_beta.media_routes.routes if "/pause-reviews" in route.path
+                   for method in route.methods}
+        self.assertEqual(mounted, {(root, "GET"), (root, "POST"), (review, "GET"), (review + "/renders", "POST"),
+                                  (render, "GET"), (render + "/preview", "GET"), (render + "/approve", "POST")})
+        values = {"job_id": "a" * 32, "review_id": "b" * 32, "render_id": "c" * 32}
+        for route, method in mounted:
+            with self.subTest(route=route, method=method):
+                self.assertTrue(int_beta_proxy.allowed(method, route.format(**values)))
+        actual_preview = (render + "/preview").format(**values)
+        self.assertTrue(int_beta_proxy.allowed("HEAD", actual_preview))
+        self.assertIsNotNone(re.fullmatch(int_beta_proxy.MEDIA_ROUTE, actual_preview))
+        self.assertIsNone(re.fullmatch(int_beta_proxy.MEDIA_ROUTE, (render + "/approve").format(**values)))
 
 
 class PauseDatabaseTests(TestCase):

@@ -30,7 +30,7 @@ STATIC = Path(__file__).with_name("static")
 JOB = r"[a-f0-9]{32}"
 CLIP = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.mp4"
 EXPORT_FILE = r"clip\.(?:mp4|srt|vtt)"
-MEDIA_ROUTE = rf"/jobs/{JOB}/(?:clips/{CLIP}|source|exports/{JOB}/files/clip\.mp4)"
+MEDIA_ROUTE = rf"/jobs/{JOB}/(?:clips/{CLIP}|source|exports/{JOB}/files/clip\.mp4|pause-reviews/{JOB}/renders/{JOB}/preview)"
 LOGO_UPLOAD_ROUTE = rf"/creator-logos(?:/{JOB})?"
 ROUTES = {
     "GET": (

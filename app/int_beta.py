@@ -85,6 +85,9 @@ media_gets = {
     "/jobs/{job_id}/transcript-selection",
     "/jobs/{job_id}/publication", "/jobs/{job_id}/publication/file",
     "/jobs/{job_id}/subtitle-translations", "/jobs/{job_id}/subtitle-translations/{run_id}",
+    "/jobs/{job_id}/pause-reviews", "/jobs/{job_id}/pause-reviews/{review_id}",
+    "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}",
+    "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/preview",
 }
 media_posts = {
     "/jobs/{job_id}/caption-highlight",
@@ -93,6 +96,8 @@ media_posts = {
     "/jobs/{job_id}/publication/preview", "/jobs/{job_id}/publication/suggestions", "/jobs/{job_id}/publication/reuse",
     "/jobs/{job_id}/subtitle-translations", "/jobs/{job_id}/subtitle-translations/preview",
     "/jobs/{job_id}/subtitle-translations/{run_id}/draft",
+    "/jobs/{job_id}/pause-reviews", "/jobs/{job_id}/pause-reviews/{review_id}/renders",
+    "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/approve",
     "/jobs/{job_id}/exports/{export_id}/retry",
     "/jobs/{job_id}/selections/preview", "/jobs/{job_id}/selections",
     "/jobs/{job_id}/selections/{run_id}/candidates/{candidate_id}/draft",
