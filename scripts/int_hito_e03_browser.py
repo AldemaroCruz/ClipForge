@@ -122,11 +122,57 @@ def start_analysis(page, job, control, source_ref):
     return item
 
 
-def analyze_selection(scene, evidence, index):
+def listen_context(page, job, chosen, evidence, report):
+    report["step"] = "e03_creator_1_open_original_context"
+    source_path = f"/jobs/{job}/source"
+    trace = report["original_context"] = {"interval": [chosen["listen_start"], chosen["listen_end"]], "responses": []}
+
+    def source_response(response):
+        if response.url != portal.PUBLIC + source_path or len(trace["responses"]) == 8:
+            return
+        trace["responses"].append({"status": response.status, "range_requested": "range" in response.request.headers,
+                                   "content_range": response.headers.get("content-range") is not None})
+
+    page.on("response", source_response)
+    try:
+        page.locator(f'[data-pause-listen="{chosen["id"]}"]').click()
+        source = page.locator("#pause-original")
+        source.wait_for()
+        portal.require(source.get_attribute("src") == source_path, "e03_playback_uses_auth_original")
+        report["step"] = "e03_creator_1_decode_and_seek_original_context"
+        page.wait_for_function("""([start, end]) => {
+            const video = document.querySelector('#pause-original');
+            return video?.readyState >= 2 && !video.seeking
+              && video.currentTime >= start - .06 && video.currentTime < end + .1;
+        }""", arg=trace["interval"], timeout=120_000)
+        report["step"] = "e03_creator_1_capture_original_context"
+        page.locator("#pause-dialog").screenshot(path=evidence / "e03-listen-context-desktop.png", animations="disabled")
+        report["step"] = "e03_creator_1_pause_after_original_context"
+        page.wait_for_function("""end => {
+            const video = document.querySelector('#pause-original');
+            return video?.paused && video.currentTime >= end - .08 && video.currentTime <= end + .5;
+        }""", arg=chosen["listen_end"], timeout=30_000)
+    finally:
+        page.remove_listener("response", source_response)
+        trace["media"] = page.evaluate("""() => {
+            const video = document.querySelector('#pause-original');
+            return video && {
+              ready_state: video.readyState, network_state: video.networkState, paused: video.paused,
+              seeking: video.seeking, current_time: video.currentTime, error_code: video.error?.code ?? null
+            };
+        }""")
+
+
+def analyze_selection(scene, evidence, index, report):
     page, job = scene["page"], scene["job"]
+    report["step"] = f"e03_creator_{index}_wait_for_analysis_result"
     page.locator("#pause-review").wait_for(timeout=600_000)
     root = path(job) + "/" + scene["review"]["id"]
     review = d01.get_json(page, root)
+    report.setdefault("analyses", []).append({"job_id": job, "review_id": review["id"], "status": review["status"],
+                                              "candidate_count": len(review["candidates"]),
+                                              "receipt": review["processing_receipt"]})
+    report["step"] = f"e03_creator_{index}_verify_unselected_candidates_and_protected_audio"
     portal.require(review["status"] == "completed" and review["source"]["id"] == scene["source"]["id"]
                    and (review["source"]["start"], review["source"]["end"]) == LATE_RANGE,
                    "e03_late_analysis_source_pinned")
@@ -143,13 +189,8 @@ def analyze_selection(scene, evidence, index):
     portal.require(boxes.count() == len(candidates) and page.locator("#pause-render").is_disabled()
                    and page.locator("[data-pause-candidate]:checked").count() == 0, "e03_candidates_initially_unselected")
     if index == 1:
-        page.locator(f'[data-pause-listen="{choices[0]}"]').click()
-        source = page.locator("#pause-original")
-        source.wait_for()
-        portal.require(source.get_attribute("src") == f"/jobs/{job}/source", "e03_playback_uses_auth_original")
-        page.wait_for_function("video => document.querySelector('#pause-original')?.currentTime >= video - .05",
-                               arg=chosen[0]["listen_start"], timeout=120_000)
-        page.locator("#pause-dialog").screenshot(path=evidence / "e03-listen-context-desktop.png", animations="disabled")
+        listen_context(page, job, chosen[0], evidence, report)
+    report["step"] = f"e03_creator_{index}_select_pause_plan"
     for identity in choices:
         page.locator(f'[data-pause-candidate="{identity}"]').check()
     portal.require(page.locator("#pause-duration").is_visible() and page.locator("#pause-render").is_enabled()
@@ -436,15 +477,19 @@ def acceptance(browser, args, admin, report):
                     if item.method == "POST" and any(item.url.endswith(value) for value in
                         ("/subtitle-translations", "/selections", "/publication/suggestions")) else None)
             scenes.append(prepare_scene(page, args, actor, scratch, index))
-        report["step"] = "e03_review_candidates_and_submit_three_previews_before_waiting"
         for index, context in enumerate(scenes, 1):
-            analyze_selection(context, evidence, index)
-        for context in scenes:
+            analyze_selection(context, evidence, index, report)
+        for index, context in enumerate(scenes, 1):
+            report["step"] = f"e03_creator_{index}_post_real_preview"
             context["render"] = post_render(context)
+            report.setdefault("preview_submissions", []).append({"job_id": context["job"], "render_id": context["render"]["id"],
+                                                                  "status": context["render"]["status"]})
         report["step"] = "e03_render_approval_reuses_preview_and_checks_original_media"
         media = []
         for index, context in enumerate(scenes, 1):
+            report["step"] = f"e03_creator_{index}_approve_exact_preview"
             approve(context, scratch, index)
+            report["step"] = f"e03_creator_{index}_validate_exported_media"
             downloaded, probed = media_check(context, scratch, evidence, index)
             media.append(downloaded)
             report.setdefault("creators", []).append({

@@ -199,17 +199,18 @@
     el("preview").pause();
     el("listen").hidden = false;
     el("listen-range").textContent = span(interval.start, interval.end) + " del original.";
-    const play = () => {
-      if (!current(state) || interval !== state.context) return;
-      video.currentTime = interval.start;
-      void video.play().catch(() => status(state, "Pulsá reproducir para escuchar el original desde el punto marcado."));
-    };
-    if (video.readyState >= 1) play();
-    else {
-      video.addEventListener("loadedmetadata", play, {once: true, signal: state.controller.signal});
-      if (!video.hasAttribute("src")) video.src = path;
-      else video.load();
-    }
+    video.preload = "metadata";
+    if (!video.hasAttribute("src")) video.src = path;
+    else if (video.error) video.load();
+    // Seeking before metadata sets the initial playback position. Request play
+    // in the click so a browser cannot wait for play to load its metadata.
+    video.currentTime = interval.start;
+    void video.play().catch(error => {
+      if (!current(state) || interval !== state.context || error.name === "AbortError") return;
+      status(state, error.name === "NotAllowedError"
+        ? "Pulsá reproducir para escuchar el original desde el punto marcado."
+        : "No se pudo reproducir el original. Volvé a escuchar la pausa.");
+    });
   }
 
   function activeRender(state) {

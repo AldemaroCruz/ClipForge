@@ -994,6 +994,10 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.locator('[data-pause-listen="p1"]').click()
         expect(self.page.locator("#pause-original")).to_have_attribute("src", f"/jobs/{JOB}/source")
         expect(self.page.locator("#pause-listen-range")).to_contain_text("del original")
+        self.page.wait_for_function("""() => {
+            const media = document.querySelector('#pause-original');
+            return media.readyState >= 2 && !media.seeking && media.currentTime >= .19;
+        }""", timeout=3500)
         first.check()
         expect(self.page.locator("#pause-duration")).to_have_text("Original · 8,00 s · Resultado · 7,40 s")
         prepare.click()
