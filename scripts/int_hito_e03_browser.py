@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+from time import monotonic
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -29,6 +30,12 @@ PUBLICATION = {"title": "Una historia contada en ocho frases",
                "description": "Una edición breve que conserva el orden de las frases.",
                "hashtags": ["#Voz", "#Edición"]}
 OWNERS = range(1, 4)
+PENDING_RENDER = {"queued", "running", "validating", "rendering"}
+RENDER_ERRORS = {
+    "Cambió el original o su transcripción. Volvé a elegir la revisión fuente.",
+    "No se pudo preparar la vista previa. El clip original se conserva.",
+    "Se interrumpió el procesamiento. El clip original se conserva.",
+}
 
 
 def path(job):
@@ -215,30 +222,88 @@ def post_render(scene):
     return item
 
 
-def approve(scene, scratch, index):
+def track_preview(scene, tracker, began):
+    page = scene["page"]
+    route = scene["render_path"] + "/" + tracker["render_id"]
+    snapshot = {"elapsed_seconds": round(monotonic() - began, 3)}
+    try:
+        response = portal.browser_get(page, route)
+    except Exception as error:
+        snapshot["status"] = "unreadable"
+        snapshot["failure_type"] = type(error).__name__
+        tracker["latest"] = snapshot
+        return None
+    item = response["body"] if isinstance(response["body"], dict) else {}
+    state = item.get("status")
+    valid = (response["status"] == 200 and item.get("id") == tracker["render_id"]
+             and isinstance(state, str) and state in PENDING_RENDER | {"completed", "failed"})
+    snapshot.update(http=response["status"], status=state if valid else "invalid",
+                    expected_preview=item.get("preview_url") == route + "/preview",
+                    saved_export=item.get("saved_export") is not None)
+    if item.get("dispatch_status") == "pending":
+        snapshot["dispatch_status"] = "pending"
+    error = item.get("error")
+    if isinstance(error, str) and error in RENDER_ERRORS:
+        snapshot["error"] = error
+    if isinstance(receipt := item.get("processing_receipt"), dict):
+        snapshot["receipt"] = {key: receipt[key] for key in (
+            "schema", "task_id", "fence", "kind", "timestamps", "startup", "stage_seconds"
+        ) if key in receipt}
+    changes = tracker["transitions"]
+    if not changes or snapshot["status"] != changes[-1]["status"]:
+        changes.append({"status": snapshot["status"], "elapsed_seconds": snapshot["elapsed_seconds"]})
+    tracker["latest"] = snapshot
+    return item if valid else None
+
+
+def wait_previews(scenes, report):
+    report["step"] = "e03_wait_for_three_native_previews"
+    trackers = [{"job_id": scene["job"], "review_id": scene["review"]["id"],
+                 "render_id": scene["render"]["id"], "pause_ids": scene["choices"], "transitions": []}
+                for scene in scenes]
+    report["native_previews"] = trackers
+    began = monotonic()
+    while True:
+        items = [track_preview(scene, tracker, began) for scene, tracker in zip(scenes, trackers, strict=True)]
+        portal.require(all(item is not None for item in items), "e03_exact_native_preview_status_unavailable")
+        portal.require(all(item["status"] != "failed" for item in items), "e03_native_preview_worker_failed")
+        if all(item["status"] == "completed" for item in items):
+            for scene, item in zip(scenes, items, strict=True):
+                scene["render"] = item
+            return
+        portal.require(monotonic() - began < 600, "e03_native_previews_still_pending_after_600_seconds")
+        scenes[0]["page"].wait_for_timeout(2400)
+
+
+def approve(scene, scratch, index, report):
     page, job = scene["page"], scene["job"]
-    route = scene["render_path"] + "/" + scene["render"]["id"]
+    item = scene["render"]
+    route = scene["render_path"] + "/" + item["id"]
+    report["step"] = f"e03_creator_{index}_show_ready_preview_in_editor"
     preview = page.locator("#pause-preview")
-    preview.wait_for(timeout=600_000)
-    item = d01.get_json(page, route)
+    preview.wait_for(timeout=30_000)
     portal.require(item["status"] == "completed" and item["saved_export"] is None
                    and item["preview_url"] == preview.get_attribute("src") == route + "/preview",
                    "e03_preview_player_uses_real_generated_file")
+    report["step"] = f"e03_creator_{index}_download_exact_preview_before_approval"
     response = page.request.get(portal.PUBLIC + item["preview_url"], max_redirects=0, timeout=120_000)
     portal.require(response.status == 200 and response.headers["content-type"].startswith("video/mp4"),
                    "e03_authenticated_generated_preview_download")
     original_preview = scratch / f"preview-{index}.mp4"
     original_preview.write_bytes(response.body())
     portal.require(0 < original_preview.stat().st_size <= portal.MAX_CLIP_BYTES, "e03_bounded_preview_bytes")
+    report["step"] = f"e03_creator_{index}_approve_without_rerender"
     saved = portal.click_response(page, page.locator("#pause-approve"), route + "/approve", "POST", 200).json()
     portal.require(saved["saved_export"] == {"id": item["id"], "revision": 1}
                    and saved["processing_receipt"] == item["processing_receipt"]
                    and saved["plan"] == item["plan"], "e03_approval_reuses_exact_render_task_and_plan")
+    report["step"] = f"e03_creator_{index}_verify_idempotent_approval_and_render"
     portal.require(request(page, route + "/approve", {}, status=200)["saved_export"] == saved["saved_export"],
                    "e03_repeat_approval_reuses_exact_export")
     repeated = request(page, scene["render_path"], {"pause_ids": list(reversed(scene["choices"]))}, status=202)
     portal.require(repeated["id"] == item["id"] and repeated["processing_receipt"] == item["processing_receipt"],
                    "e03_repeat_render_reuses_task_regardless_of_pause_id_order")
+    report["step"] = f"e03_creator_{index}_open_saved_variant_card"
     page.locator("#pause-open").click()
     page.locator(f'#editorial-exports [data-export-id="{item["id"]}"] [data-pause-settings]').wait_for()
     exports = library(page, job, "exports")["exports"]
@@ -484,11 +549,10 @@ def acceptance(browser, args, admin, report):
             context["render"] = post_render(context)
             report.setdefault("preview_submissions", []).append({"job_id": context["job"], "render_id": context["render"]["id"],
                                                                   "status": context["render"]["status"]})
-        report["step"] = "e03_render_approval_reuses_preview_and_checks_original_media"
+        wait_previews(scenes, report)
         media = []
         for index, context in enumerate(scenes, 1):
-            report["step"] = f"e03_creator_{index}_approve_exact_preview"
-            approve(context, scratch, index)
+            approve(context, scratch, index, report)
             report["step"] = f"e03_creator_{index}_validate_exported_media"
             downloaded, probed = media_check(context, scratch, evidence, index)
             media.append(downloaded)

@@ -16,7 +16,8 @@ from sqlalchemy.schema import DropSchema
 
 from app import auth, int_beta, int_beta_proxy
 from app.auth_db import reset_engine
-from app.cloud import clip_package, migrate_beta, pauses, project_deletion, publication, repository as repo, storage, worker
+from app.cloud import clip_package, dispatch, migrate_beta, pauses, project_deletion, publication, repository as repo, storage, worker
+from app.cloud.config import Settings
 from app.presentation import Presentation
 from auth_support import auth_environment, prepare_database
 
@@ -100,9 +101,67 @@ class PauseDatabaseTests(TestCase):
         repo.finish_task(task, record, manifest or {})
 
     def complete_analysis(self, review):
-        lease = worker._claim(None)
+        lease = worker._claim(None, job_id=self.job)
         self.assertEqual((lease["kind"], lease["item_id"]), (pauses.ANALYSIS, review["id"]))
         self.result(lease, candidates=CANDIDATES, alignment={"alignment_status": "not_prepared"})
+
+    def legacy_process(self, *, active=False):
+        principal = auth.create_user("pause_dispatch_" + secrets.token_hex(6), secrets.token_urlsafe(24))
+        job = secrets.token_hex(16)
+        auth.register_project(job, principal)
+        with self.engine.begin() as connection:
+            repo.insert_document(connection, job, "job", {"id": job, "pilot": True,
+                                                           "status": "running" if active else "queued"})
+            task = repo.enqueue(connection, job, "process", job)
+            if active:
+                connection.execute(text("""
+                    UPDATE cloud_tasks SET status='running',fence=1,
+                        lease_until=clock_timestamp()+interval '1 minute'
+                    WHERE id=:task
+                """), {"task": task})
+        return job, task
+
+    def test_dispatch_ack_for_both_pause_kinds_uses_the_existing_worker_capacity(self):
+        for _ in range(dispatch.BETA_WORKER_CONCURRENCY - 1):
+            self.legacy_process(active=True)
+        review = pauses.analyze(self.job, self.ref(), self.owner)
+        cfg = Settings("fixture-bucket", "https://storage.googleapis.com", False, "cloud_run",
+                       "fixture-project", "fixture-region", "fixture-worker")
+        for kind in (pauses.ANALYSIS, pauses.RENDER):
+            with self.subTest(kind=kind):
+                if kind == pauses.ANALYSIS:
+                    item = review
+                else:
+                    item = pauses.make_preview(self.job, review["id"], pauses.RenderRequest(pause_ids=["p1"]), self.owner)
+                legacy_job, waiting = self.legacy_process()
+                operation = f"projects/fixture-project/locations/fixture-region/operations/{kind}"
+                response = Mock()
+                response.json.return_value = {"name": operation}
+                with (patch.object(dispatch, "settings", return_value=cfg),
+                      patch.object(dispatch, "request", return_value=response) as native_request):
+                    self.assertEqual(dispatch.reconcile(cleanup_only=True), {"status": "current", "dispatched": 0})
+                    self.assertEqual(dispatch.reconcile(), {"status": "dispatched", "dispatched": 1})
+                    self.assertEqual(dispatch.reconcile(), {"status": "current", "dispatched": 0})
+                    native_request.assert_called_once_with(
+                        "POST", "https://run.googleapis.com/v2/projects/fixture-project/locations/fixture-region/"
+                        "jobs/fixture-worker:run", json={}, timeout=(3, 5))
+                    response.close.assert_called_once()
+                with self.engine.begin() as connection:
+                    acknowledged = connection.execute(text("""
+                        SELECT t.status,t.fence,o.attempts,o.last_error,o.operation_name,o.dispatched_at IS NOT NULL
+                        FROM cloud_tasks t JOIN cloud_outbox o ON o.task_id=t.id
+                        WHERE t.job_id=:job AND t.kind=:kind AND t.item_id=:item
+                    """), {"job": self.job, "kind": kind, "item": item["id"]}).one()
+                    waiting_outbox = connection.execute(text(
+                        "SELECT attempts,dispatched_at FROM cloud_outbox WHERE task_id=:task"),
+                        {"task": waiting}).one()
+                    self.assertEqual(tuple(acknowledged), ("queued", 0, 1, None, operation, True))
+                    self.assertEqual(tuple(waiting_outbox), (0, None))
+                    connection.execute(text("UPDATE cloud_tasks SET status='cancelled' WHERE id=:task"), {"task": waiting})
+                    repo.update_document(connection, legacy_job, "job",
+                                         {"id": legacy_job, "pilot": True, "status": "completed"})
+                if kind == pauses.ANALYSIS:
+                    self.complete_analysis(review)
 
     def manifest(self, identity):
         result = {}

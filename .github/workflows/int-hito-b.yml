@@ -1059,7 +1059,7 @@ jobs:
             case "$path" in
               .github/workflows/int-hito-b.yml|Dockerfile.int-beta|config/int-hito-b-bandit-review.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md) ;;
               app/int_beta.py|app/int_beta_proxy.py|app/pause_fixture.py|app/pause_review.py|app/render.py|app/worker_entrypoint.sh) ;;
-              app/cloud/clip_package.py|app/cloud/migrate_beta.py|app/cloud/migrate_pauses.py|app/cloud/pause_fixture.py|app/cloud/pauses.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/translation.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
+              app/cloud/clip_package.py|app/cloud/dispatch.py|app/cloud/migrate_beta.py|app/cloud/migrate_pauses.py|app/cloud/pause_fixture.py|app/cloud/pauses.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/translation.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
               app/static/beta.html|app/static/beta.css|app/static/beta.js|app/static/editorial.js|app/static/mvp.js|app/static/pauses.js|app/static/publication.js) ;;
               scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_e03_baseline.py|scripts/int_hito_e03_browser.py|scripts/int_hito_e03_startup.py|scripts/int_hito_e03_startup.sh|scripts/prepare_ci_context.py) ;;
               tests/browser_hito_b_e2e.py|tests/test_cloud_pauses.py|tests/test_e03_startup.py|tests/test_pause_review.py) ;;
