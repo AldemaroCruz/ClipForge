@@ -25,6 +25,7 @@ from scripts import int_hito_e01_browser as e01
 USAGE_KEYS = {"reservations": "provider_calls_planned", "calls": "provider_calls",
               "responses": "provider_responses"}
 PENDING = {"queued", "running"}
+EXPORT_PENDING = PENDING | {"validating", "rendering"}
 MANUAL = ("Maya no vendió la cámara ORION.", "Pesaba 18 kilogramos.", "Entregó 5 cajas en Boston.")
 PUBLICATION = {"title": "El equipo Atlas", "description": "Datos del equipo y su entrega en Córdoba.",
                "hashtags": ["#Atlas", "#Córdoba"]}
@@ -245,7 +246,12 @@ def export_item(page, job, identity):
         item = next((row for row in items if row["id"] == identity), None)
         if item and item["status"] == "completed":
             return item
-        portal.require(not item or item["status"] in PENDING, "e02_export_worker_failed")
+        if item and item["status"] == "failed":
+            code = item.get("error_code") or ""
+            raise portal.BrowserAcceptanceError(
+                f"e02_export_{code}" if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z_0-9]{1,60}", code)
+                else "e02_export_worker_failed")
+        portal.require(not item or item["status"] in EXPORT_PENDING, "e02_export_unknown_status")
         page.wait_for_timeout(3000)
     raise portal.BrowserAcceptanceError("e02_export_worker_timeout")
 

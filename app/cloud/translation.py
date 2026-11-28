@@ -16,7 +16,8 @@ from ..auth_db import get_engine
 from ..editorial import validate_range
 from ..presentation import Presentation
 from ..subtitles import plain_text, validate_cues
-from . import clip_captions, clip_package, editorial_selection, publication, repository as repo
+from . import clip_captions, clip_package, editorial_selection, publication, repository as repo, storage
+from .config import BETA_MAX_BYTES
 
 KIND = "translation_ai"
 LANGUAGES = ("es", "en")
@@ -87,7 +88,18 @@ def _language(value):
 
 def _source_asset(job, workspace):
     item = job["manifest"].get("input.mp4")
-    clip_package._validate_object(item, "mp4", f"workspaces/{workspace}/jobs/{job['payload']['id']}/")
+    expected = storage.beta_original(workspace, job["payload"]["id"])
+    if (not isinstance(item, dict) or item.get("name") != expected or item.get("content_type") != "video/mp4"
+            or type(item.get("bytes")) is not int or not 0 < item["bytes"] <= BETA_MAX_BYTES
+            or not isinstance(item.get("generation"), str) or not re.fullmatch(r"[1-9][0-9]{0,30}", item["generation"])):
+        raise HTTPException(409, "No se pudo verificar el original del proyecto.")
+    # Direct pilot uploads have a trusted GCS MD5, while generated archive
+    # outputs still require SHA-256 via the package validator.
+    patterns = {"sha256": r"[a-f0-9]{64}", "md5": r"[a-f0-9]{32}"}
+    checksums = {key: item[key] for key in patterns if key in item}
+    if not checksums or any(not isinstance(value, str) or not re.fullmatch(patterns[key], value)
+                            for key, value in checksums.items()):
+        raise HTTPException(409, "No se pudo verificar la integridad del original del proyecto.")
     return publication._asset(item)
 
 

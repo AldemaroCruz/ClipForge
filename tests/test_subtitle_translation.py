@@ -1,11 +1,12 @@
 """E02 consent and exact bilingual subtitle variants on disposable PostgreSQL."""
+import base64
 import hashlib
 import json
 import os
 import secrets
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -15,7 +16,7 @@ from sqlalchemy.schema import DropSchema
 from app import auth
 from app.ai_provider import build_payload
 from app.auth_db import reset_engine
-from app.cloud import clip_captions, clip_package, migrate_beta, project_deletion, publication, repository as repo, router, translation, worker
+from app.cloud import clip_captions, clip_package, migrate_beta, project_deletion, publication, repository as repo, router, storage, translation, worker
 from app.presentation import Presentation
 from auth_support import auth_environment, prepare_database
 
@@ -70,11 +71,18 @@ class TranslationDatabaseTests(unittest.TestCase):
         self.source = {"id": secrets.token_hex(16), "job_id": self.job, "revision": 1, "clip_file": None,
                        "title": "Prueba Elena", "start": 10.2, "end": 15.34, "options": self.options, "cues": ES,
                        "audio_language": "es", "subtitle_language": "es"}
+        name = storage.beta_original(self.user.workspace_id, self.job)
+        gcs_response = Mock()
+        gcs_response.json.return_value = {"name": name, "contentType": "video/mp4", "size": "18",
+                                         "generation": "123", "md5Hash": base64.b64encode(b"m" * 16).decode()}
+        with (patch.object(storage, "request", return_value=gcs_response),
+              patch.object(storage, "object_url", return_value="https://storage.example.invalid/original")):
+            self.original = storage.beta_original_metadata(name)
         with self.engine.begin() as connection:
             repo.insert_document(connection, self.job, "job", {
                 "id": self.job, "pilot": True, "status": "completed", "language": "es", "options": self.options,
                 "media": {"duration_seconds": 120}, "clips": [],
-            }, {"input.mp4": self.asset("original.mp4", "mp4")})
+            }, {"input.mp4": self.original})
             repo.insert_document(connection, self.job, "draft", self.source)
 
     def remove_schema(self):
@@ -245,3 +253,22 @@ class TranslationDatabaseTests(unittest.TestCase):
         self.assertEqual(pinned["content_sha256"], identity["content_sha256"])
         self.assertEqual(pinned["source"]["selection"], token)
         self.assertIn(pinned["source"], translation.index(self.job, self.user)["sources"])
+
+    def test_original_binding_accepts_native_md5_or_sha256_but_requires_exact_generation_and_path(self):
+        project = repo.document(self.job)
+        native = project["manifest"]["input.mp4"]
+        self.assertEqual(translation._source_asset(project, self.user.workspace_id), {
+            "generation": "123", "md5": (b"m" * 16).hex(),
+        })
+        sha = {key: value for key, value in native.items() if key != "md5"}
+        sha["sha256"] = hashlib.sha256(b"verified").hexdigest()
+        project["manifest"]["input.mp4"] = sha
+        self.assertEqual(translation._source_asset(project, self.user.workspace_id)["sha256"], sha["sha256"])
+        for bad in ({"name": self.asset("other.mp4", "mp4")["name"]}, {"generation": 123},
+                    {"bytes": 0}, {"sha256": None}, {"content_type": "application/json"}):
+            with self.subTest(bad=bad), self.assertRaises(HTTPException) as invalid:
+                project["manifest"]["input.mp4"] = {**sha, **bad}
+                translation._source_asset(project, self.user.workspace_id)
+            self.assertEqual(invalid.exception.status_code, 409)
+        with self.assertRaises(HTTPException):
+            clip_package._validate_object(native, "mp4", f"workspaces/{self.user.workspace_id}/jobs/{self.job}/")
