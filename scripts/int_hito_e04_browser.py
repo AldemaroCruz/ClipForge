@@ -15,7 +15,6 @@ from zipfile import ZipFile
 from app import audio_review, pause_fixture
 from scripts import int_hito_b_browser as portal
 from scripts import int_hito_c_caption_color_browser as fixture
-from scripts import int_hito_c_logos_browser as logos
 from scripts import int_hito_d01_browser as d01
 from scripts import int_hito_d02_browser as d02
 from scripts import int_hito_d03_browser as d03
@@ -49,24 +48,34 @@ def saved_source(page, job, item, directory):
     return {"page": page, "job": job, "export": item, "source_media": media}
 
 
-def continuous(page, actor, args, scratch, *, translated):
+def continuous(page, actor, args, scratch, report, *, translated):
+    source_kind = "e02" if translated else "e01"
+    step = f"e04_{source_kind}_source"
+    report["step"] = step + "_owner_login"
     fixture.owned_session(page, actor, args.commit)
     job = actor["job_id"]
+    report["step"] = step + "_open_seeded_project"
     metadata = portal.open_saved_job(page, job)
     sources = metadata["pause_fixture_sources"]
     portal.require(metadata["fixture_sha256"] == portal.digest_of(args.video), "e04_authorized_natural_voice")
-    logos.open_panel(page, "#editorial-details")
     if translated:
+        report["step"] = step + "_open_exact_translated_draft"
         draft = d01.get_json(page, f'/jobs/{job}/drafts/{sources["translated"]}')
         e01.reopen_draft(page, job, draft)
+        report["step"] = step + "_approve_translated_export"
         identity, _, _ = portal.start_editorial_export(page, job, draft)
+        report["step"] = step + "_wait_for_translated_export"
         item = e02.export_item(page, job, identity)
         portal.require(item["translation_origin"] == draft["translation_origin"]
                        and not item["options"][e01.HIGHLIGHT] and item["subtitle_language"] == "en",
                        "e04_real_static_e02_export_source")
     else:
+        report["step"] = step + "_open_editorial_panel"
+        portal.open_editorial(page)
+        report["step"] = step + "_read_completed_export"
         identity = sources["original_export"]
         item = e02.export_item(page, job, identity)
+    report["step"] = step + "_download_pinned_files"
     return saved_source(page, job, item, scratch)
 
 
@@ -309,18 +318,21 @@ def package(scene, scratch, evidence):
     return verified
 
 
-def reopen(scene, actor, commit):
+def reopen(scene, actor, commit, report):
     page, item = scene["page"], scene["edit"]
+    report["step"] = "e04_saved_variant_owner_relogin"
     portal.logout(page)
     fixture.owned_session(page, actor, commit)
     portal.open_saved_job(page, scene["job"])
-    logos.open_panel(page, "#editorial-details")
+    report["step"] = "e04_saved_variant_reopen_exact_settings"
+    portal.open_editorial(page)
     page.locator(f'[data-audio-settings="{item["id"]}"]').click()
     page.locator("#audio-edit-open").wait_for()
     settings = {key: page.locator(f'#audio-edit-{key.replace("_", "-")}').is_checked() for key in OPTIONS[0]}
     portal.require(settings == item["settings"]
                    and page.locator("#audio-edit-original").get_attribute("src") == item["source"]["media_url"],
                    "e04_saved_audio_options_and_exact_source_reopen_after_relogin")
+    report["step"] = "e04_saved_variant_return_to_source"
     page.locator("#audio-edit-source-open").click()
     page.wait_for_function("id => document.activeElement?.dataset.improveAudio === id", arg=item["source"]["id"])
 
@@ -370,10 +382,11 @@ def acceptance(browser, args, admin, report):
         cases = [Path(directory) / str(i) for i in range(1, 4)]
         for case in cases:
             case.mkdir()
-        report["step"] = "e04_prepare_continuous_sources_with_e01_and_e02"
-        level = continuous(pages[1], actors[1], args, cases[1], translated=False)
-        denoise = continuous(pages[2], actors[2], args, cases[2], translated=True)
+        level = continuous(pages[1], actors[1], args, cases[1], report, translated=False)
+        denoise = continuous(pages[2], actors[2], args, cases[2], report, translated=True)
+        report["step"] = "e04_e01_open_audio_and_check_unmodified_source"
         select_audio(level, OPTIONS[1], check_unchanged=True)
+        report["step"] = "e04_e02_open_audio_and_choose_denoise"
         select_audio(denoise, OPTIONS[2], check_unchanged=False)
         report["step"] = "e04_prepare_real_multiseam_e03_source"
         combine = paused(pages[0], actors[0], args, cases[0], report)
@@ -402,8 +415,8 @@ def acceptance(browser, args, admin, report):
                                        "timing_seconds": verify_receipt(scene),
                                        "listening_samples": listen_pair(scene, scratch, evidence, index)})
         portal.check(report, "e04_three_concurrent_creators_compared_and_saved_exact_verified_exports")
-        report["step"] = "e04_reopen_exact_settings_and_reuse_d03_in_zip"
-        reopen(combine, actors[0], args.commit)
+        reopen(combine, actors[0], args.commit, report)
+        report["step"] = "e04_reuse_d03_and_download_exact_zip"
         report["package"] = package(combine, cases[0], evidence)
         report["step"] = "e04_verify_owner_isolation_and_pending_deletion"
         check_boundaries(scenes)

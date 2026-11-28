@@ -64,9 +64,27 @@ def run_case(browser, args, report):
         report["render_id"] = scene["render"]["id"]
         report["step"] = "e04_worker_preview_available"
         e03.wait_previews([scene], report)
-        page.locator("#pause-preview").wait_for(timeout=30_000)
-        report["render"] = {"job_id": job, "receipt": scene["render"]["processing_receipt"]}
-        report["preview_duration_seconds"] = scene["render"]["duration"]
+        render = scene["render"]
+        report["render"] = {"job_id": job, "receipt": render["processing_receipt"]}
+        report["preview_duration_seconds"] = render["duration"]
+        report["step"] = "e04_worker_confirm_prepared_preview_in_editor"
+        preview_url = scene["render_path"] + "/" + render["id"] + "/preview"
+        portal.require(render["preview_url"] == preview_url and render["saved_export"] is None,
+                       "e04_worker_preview_matches_unapproved_render")
+        # Inspect the exact authenticated media source and ready controls. An
+        # inline video can preload while its layout has no measurable box yet.
+        page.wait_for_function("""url => {
+            const video = document.querySelector('#pause-preview');
+            const approve = document.querySelector('#pause-approve');
+            return document.querySelector('#pause-dialog')?.open
+                && document.querySelector('#pause-result')?.hidden === false
+                && video?.hidden === false && video.controls && video.getAttribute('src') === url
+                && approve?.hidden === false && !approve.disabled;
+        }""", arg=preview_url, timeout=30_000)
+        report["prepared_in_editor"] = True
+        report["step"] = "e04_worker_close_preview_and_logout"
+        page.locator("#pause-close").click()
+        page.locator("#pause-dialog").wait_for(state="hidden")
         portal.logout(page)
     portal.check(report, "e04_worker_creator_reviewed_candidate_and_observed_real_preview")
 
