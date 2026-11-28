@@ -1344,8 +1344,9 @@ def main():
     d03_modes = {"d03-prepare", "d03", "d03-cleanup"}
     e01_modes = {"e01", "e01-cleanup"}
     e02_modes = {"e02-prepare", "e02-reuse-prepare", "e02", "e02-cleanup"}
+    e03_modes = {"e03-prepare", "e03", "e03-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
-                                         *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes | e02_modes)])
+                                         *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes | e02_modes | e03_modes)])
     parser.add_argument("--commit", required=True)
     parser.add_argument("--frontend-revision", required=True)
     parser.add_argument("--api-revision", required=True)
@@ -1381,17 +1382,18 @@ def main():
             "verify", "caption-color-baseline", "caption-color", "caption-color-cleanup", "mixed-zip", "d01", "d01-cleanup",
             "d02", "d02-cleanup",
             "d03", "d03-cleanup",
-            "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup",
+            "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup", "e03", "e03-cleanup",
         })
         require(args.report != args.state, "report_and_state_paths_must_differ")
         shared_http.private_file(args.report, must_exist=False)
         require((args.mode in {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
-                               "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02"}
+                               "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02",
+                               "e03-prepare", "e03"}
                  and args.video is not None and args.video.is_absolute()
                  and args.video.is_file() and args.video.suffix.lower() == ".mp4") or
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
                                "caption-color", "caption-color-cleanup", "d01", "d01-cleanup", "d02-cleanup",
-                               "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup"}
+                               "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup"}
                  and args.video is None), "fixture_argument")
         admin = shared_http.validate_admin(json.loads(os.environ.pop("INT_BOOTSTRAP_ADMIN_JSON", "")))
         from playwright.sync_api import sync_playwright
@@ -1451,6 +1453,10 @@ def main():
                     from scripts import int_hito_e02_browser as e02
                     action = {"e02-prepare": e02.prepare, "e02-reuse-prepare": e02.reuse_prepare,
                               "e02": e02.acceptance, "e02-cleanup": e02.cleanup}[args.mode]
+                    action(browser, args, admin, report)
+                elif args.mode in e03_modes:
+                    from scripts import int_hito_e03_browser as e03
+                    action = {"e03-prepare": e03.prepare, "e03": e03.acceptance, "e03-cleanup": e03.cleanup}[args.mode]
                     action(browser, args, admin, report)
                 elif args.mode in caption_modes:
                     from scripts import int_hito_c_caption_color_browser as color

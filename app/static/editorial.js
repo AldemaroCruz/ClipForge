@@ -479,6 +479,34 @@
     }
   }
 
+  async function focusPauseSource(id, source) {
+    const state = view;
+    if (state?.id !== id || !source) return;
+    if (source.kind === "draft") {
+      try {
+        if (await openTranslationDraft(id, source.id) && state.draft.revision !== source.revision) {
+          status(state, "Abriste la revisión actual del borrador original.", "draft-status");
+        }
+      } catch {
+        // The existing editor shows the error.
+      }
+      return;
+    }
+    if (source.kind === "export") {
+      details.open = true;
+      await loadExports(state);
+      if (!visible(state)) return;
+    }
+    const group = source.kind === "automatic" ? document.getElementById("clip-list") : el("exports");
+    const card = [...group.children].find(item => (item.dataset.exportId || item.dataset.clipFile) === source.id);
+    if (card) {
+      card.scrollIntoView({block: "nearest"});
+      card.querySelector("[data-pause-settings], [data-pause-review], a")?.focus({preventScroll: true});
+    } else if (source.kind === "export") {
+      window.ClipForgeMvp?.focusExport(state.id, source.id, "[data-pause-review], a");
+    }
+  }
+
   function draftOption(item) {
     return new Option(item.title + " · revisión " + item.revision + " · " + item.id.slice(0, 8), item.id);
   }
@@ -1164,6 +1192,7 @@
     for (const name of ["start", "end", "apply-range"]) el(name).disabled = Boolean(origin);
     el("add-cue").hidden = Boolean(origin);
     el("translate").hidden = !item.cues.length;
+    el("pauses").hidden = !window.ClipForgePauses?.eligible(item.start, item.end);
     for (const control of el("cues").querySelectorAll('input[data-field], .editorial-cue > button')) {
       control.disabled = Boolean(origin);
     }
@@ -1536,6 +1565,13 @@
       + (item.logo ? " · Con logo" : "")
       + (item.status === "completed" && hasCues && item.options?.burn_subtitles ? " · Subtítulos incrustados" : ""), "muted"));
     if (item.status === "completed") {
+      if (item.pause_origin) {
+        card.dataset.pauseVariant = "";
+        card.append(node("p", "Variante con pausas recortadas · revisión fuente " + item.pause_origin.source.revision, "muted"));
+        if (item.pause_origin.translation_source) {
+          card.append(node("p", translationDescription(item.pause_origin.translation_source), "muted translation-version"));
+        }
+      }
       if (item.translation_origin) card.append(node("p", translationDescription(item.translation_origin), "muted translation-version"));
       const timeline = item.word_highlight_rendered === true ? item.word_highlight : null;
       const highlight = highlightExportText({enabled: item.options?.burn_subtitles && item.options?.subtitle_highlight_enabled,
@@ -1564,11 +1600,23 @@
       }
       const publication = window.ClipForgePublication?.action(state.id, item.archive_selection, title);
       if (publication) links.append(publication);
-      if (hasCues && item.archive_selection) {
+      if (!item.pause_origin && hasCues && item.archive_selection) {
         const translation = window.ClipForgeTranslation?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
         });
         if (translation) links.append(translation);
+      }
+      if (item.pause_origin) {
+        const reopen = button("Reabrir ajustes de pausas", () => void window.ClipForgePauses?.open(
+          state.id, item.pause_origin.source, false, item.pause_origin));
+        reopen.dataset.pauseSettings = item.id;
+        links.append(reopen);
+      } else if (item.archive_selection) {
+        const pause = window.ClipForgePauses?.button(state.id, {
+          kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
+          start: item.start, end: item.end,
+        });
+        if (pause) links.append(pause);
       }
       card.append(player, links);
       const include = window.ClipForgeZip?.includeExport(state.id, "editorial", item.id, title + " · revisión " + item.draft_revision);
@@ -1586,7 +1634,8 @@
     try {
       const result = await request(state, "/exports");
       if (!visible(state)) return;
-      const exports = result.exports.filter(item => idPattern.test(item.id) && idPattern.test(item.draft_id));
+      const exports = result.exports.filter(item => idPattern.test(item.id)
+        && (idPattern.test(item.draft_id) || (item.pause_origin && item.status === "completed")));
       window.ClipForgeZip?.syncExports(state.id, "editorial", exports);
       const key = JSON.stringify(exports.map(item => [item.id, item.status, item.archive_selection, item.archive_files]));
       el("output").hidden = !exports.length;
@@ -1674,6 +1723,11 @@
     if (draft && visible(view)) void window.ClipForgeTranslation?.open(view.id,
       {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
   });
+  el("pauses").addEventListener("click", () => {
+    const draft = view?.draft;
+    if (draft && visible(view)) void window.ClipForgePauses?.open(view.id,
+      {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
+  });
   el("translation-source").addEventListener("click", () => void openTranslationSource());
   const draftLogos = logos.mount("editorial-logos", updateSample);
   const draftStyles = mountCaptionStyles("editorial-styles", {
@@ -1719,7 +1773,7 @@
     if (!source.seeking && previewEnd !== null && source.currentTime >= previewEnd) stopPreview();
   });
 
-  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft};
+  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft, focusPauseSource};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
     showCaptionSample, styleControls, fillStyleControls, editorStyle, mountCaptionStyles, mountColorControls, sourceTime,
     mountHighlightControls, mountCaptionHighlight, highlightExportText};

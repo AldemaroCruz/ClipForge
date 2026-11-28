@@ -158,7 +158,7 @@ def admit_beta(c, owner, current_job="", *, caption_job=""):
                       THEN d.job_id ELSE d.id END AS slot
           FROM cloud_documents d JOIN auth_projects p ON p.id=d.job_id
           JOIN auth_users u ON u.id=p.owner_id
-          WHERE d.kind IN ('job','export','selection','alignment','publication_ai','translation_ai')
+          WHERE d.kind IN ('job','export','selection','alignment','publication_ai','translation_ai','pause_analysis','pause_render')
             AND d.payload->'pilot'=CAST('true' AS jsonb)
             AND p.deletion_started_at IS NULL AND d.job_id<>:j
             AND NOT (d.job_id=:caption AND COALESCE(d.payload->'clip_captions'=CAST('true' AS jsonb),false))
@@ -429,16 +429,16 @@ def worker_progress(job_id, kind, payload):
 
 def finish_task(task, payload, manifest):
     kind = "job" if task["kind"] == "process" else task["kind"]
-    if kind not in {"selection", "alignment", "publication_ai", "translation_ai"}:
+    if kind not in {"selection", "alignment", "publication_ai", "translation_ai", "pause_analysis", "pause_render"}:
         public_beta_failure(payload)
     with get_engine().begin() as c:
-        if kind == "alignment":
+        if kind in {"alignment", "pause_analysis", "pause_render"}:
             # Deletion takes the project lock before fencing all of its tasks.
             project = c.execute(text("""
                 SELECT id FROM auth_projects WHERE id=:j AND deletion_started_at IS NULL FOR UPDATE
                 """), {"j": task["job_id"]}).scalar()
             if project is None:
-                raise RuntimeError("Project no longer permits alignment publication")
+                raise RuntimeError("Project no longer permits task publication")
         worker_guard(c, task)
         if kind == "alignment" and payload["status"] == "completed":
             from .editorial_selection import source_identity
@@ -467,6 +467,10 @@ def mark_crashed(task):
             interrupt_publication(item)
         elif kind == "translation_ai":
             interrupt_translation(item)
+        elif kind in {"pause_analysis", "pause_render"}:
+            from .pauses import failure
+
+            failure(item, "WORKER_INTERRUPTED")
         elif kind == "alignment":
             alignment_failure(item, "WORKER_INTERRUPTED")
         else:

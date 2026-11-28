@@ -73,6 +73,15 @@ Disponible en INT para cuentas normales desde `a0d5a7c83f7c93f9c71136e054c7dde73
 4. La variante conserva el audio y los tiempos de la revisión fuente. El editor identifica los dos idiomas y mantiene estáticos los subtítulos traducidos. Podés usar los controles de estilo, el logo y el encuadre. Usá el enlace al original para volver a su borrador o a su tarjeta de exportación. Si el borrador original cambió después, el editor abre su revisión actual y te avisa. La traducción conserva la referencia y el texto de la revisión que se envió.
 5. Exportá el MP4, SRT y VTT. Los archivos de la variante llevan el código del idioma. Seleccioná el original y la variante para incluirlos en el ZIP mixto. En **Preparar textos para publicar** podés reutilizar de forma explícita los textos de publicación del original en su idioma, o solicitar otros desde ese panel por separado.
 
+## Revisar pausas
+
+1. En el editor o en la tarjeta de un clip continuo, abrí **Revisar pausas**, elegí su revisión guardada y pulsá **Analizar pausas**. Se admiten recortes de 1 a 60 segundos y el análisis acústico usa la transcripción y las marcas por palabra disponibles.
+2. Usá **Escuchar con contexto** y marcá exclusivamente las pausas que quieras quitar. El panel muestra los intervalos y las duraciones del original y del resultado. Podés conservar pausas expresivas, respiraciones y sonido ambiente según lo que oigas.
+3. Pulsá **Preparar vista previa** y escuchá los empalmes en el MP4 generado. **Guardar y exportar variante** conserva ese mismo MP4. Desde la tarjeta de la variante podés reabrir su revisión de pausas y volver al material original.
+4. Descargá el MP4, SRT y VTT o agregá la variante al ZIP mixto. El ZIP conserva los tramos de origen y sus tiempos de salida. En **Preparar textos para publicar**, podés elegir los textos ya guardados del original si siguen describiendo el resultado.
+
+El resaltado E01 se mantiene donde las marcas remapeadas siguen siendo válidas. El resultado puede mostrar texto estático donde falten marcas verificables. Las traducciones permanecen estáticas y se conservan las pausas que atraviesan sus subtítulos. Revisar pausas funciona sin consumo de IA.
+
 ## Base de continuidad y reversión de logos
 
 | Componente | Pin aceptado |

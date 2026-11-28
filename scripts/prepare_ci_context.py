@@ -73,6 +73,7 @@ SUPPORT_FILES = PERSONAL_SQL_FILES | frozenset({
     '.github/workflows/int-iap-diagnostic.yml',
     '.github/workflows/tf-int-plan.yml',
     '.gitleaks.toml',
+    'app/worker_entrypoint.sh',
     'config/db01-activation-preparation.json',
     'config/db01-bootstrap-proposal.json',
     'config/db01-migration-client-proposal.json',

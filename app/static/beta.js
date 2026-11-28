@@ -478,6 +478,7 @@ async function initBeta() {
     syncZipProject();
     window.ClipForgePublication?.selectProject(zipProject || null);
     window.ClipForgeTranslation?.selectProject(zipProject || null);
+    window.ClipForgePauses?.selectProject(zipProject || null);
     window.ClipForgeMvp?.selectJob(job);
     window.ClipForgeEditorial?.selectJob(job);
     window.ClipForgeTranscript?.selectJob(job);
@@ -549,6 +550,11 @@ async function initBeta() {
         kind: "automatic", id: clip.file, revision: clip.captions.revision, selection: mediaSelection,
       });
       if (translation) actions.append(translation);
+      const pause = mediaSelection && window.ClipForgePauses?.button(selectedId, {
+        kind: "automatic", id: clip.file, revision: clip.captions.revision, selection: mediaSelection,
+        start: clip.start, end: clip.end,
+      });
+      if (pause) actions.append(pause);
       if (output?.mp4 && output.mp4 !== path) {
         const original = betaText("a", "MP4 inicial");
         original.href = path;

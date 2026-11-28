@@ -58,7 +58,7 @@ COPY app/cloud/ /app/app/cloud/
 COPY app/static/account.css app/static/account.html app/static/account.js app/static/auth.js \
      app/static/login.html app/static/recover.html app/static/recover.js \
      app/static/beta.html app/static/beta.css app/static/beta.js app/static/mvp.css app/static/mvp.js \
-     app/static/editorial.js app/static/logos.js app/static/transcript.js app/static/publication.js app/static/translation.js /app/app/static/
+     app/static/editorial.js app/static/logos.js app/static/transcript.js app/static/publication.js app/static/translation.js app/static/pauses.js /app/app/static/
 RUN --network=none --mount=type=bind,source=debs,target=/debs <<'FONT'
 set -eu
 entry="$(awk '$1 == "fonts-dejavu-core" { print $4, $5; found++ } END { if (found != 1) exit 1 }' \
@@ -103,4 +103,8 @@ RUN --network=none python -m app.model_source verify \
  && test -r /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf \
  && /opt/clipforge/media/bin/ffmpeg -hide_banner -filters | grep -Eq '^[[:space:].A-Z]+[[:space:]]ass[[:space:]]+V->V' \
  && python -c 'from app.media_binaries import resolve_media_binary; import ctranslate2, psycopg; assert psycopg.pq.__impl__ == "python"; resolve_media_binary("ffmpeg"); resolve_media_binary("ffprobe")'
+COPY --chmod=0555 app/worker_entrypoint.sh /opt/clipforge/worker-bin/python
+ENV PATH=/opt/clipforge/worker-bin:$PATH
+RUN --network=none test "$(command -v python)" = /opt/clipforge/worker-bin/python \
+ && python -c 'import sys; assert sys.executable == "/opt/clipforge/venv/bin/python"'
 CMD ["python", "-m", "app.cloud.worker"]

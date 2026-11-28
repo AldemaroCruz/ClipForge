@@ -170,6 +170,7 @@ def _resolve(connection, job, selection, workspace):
         if origin.get("mode") == "transcript":
             kind = "transcript"
     translation_origin = item.get("translation_origin", {})
+    pause_origin = item.get("pause_origin", {})
     for asset_kind, value in assets.items():
         clip_package._validate_object(value, asset_kind, f"workspaces/{workspace}/jobs/{job_id}/")
     try:
@@ -177,7 +178,8 @@ def _resolve(connection, job, selection, workspace):
         source_duration = float(project["media"]["duration_seconds"])
         if not 0 <= start < end <= source_duration or end - start > 60.001:
             raise ValueError("Invalid range")
-        captions = _cues(item.get("cues", []), round(end - start, 3))
+        duration = pause_origin["plan"]["duration"] if pause_origin else round(end - start, 3)
+        captions = _cues(item.get("cues", []), duration)
         original = _asset(manifest["input.mp4"])
         transcript = _asset(manifest.get("transcript.json", {}))
         if origin.get("transcript_sha256") and origin["transcript_sha256"] != transcript.get("sha256"):
@@ -186,8 +188,9 @@ def _resolve(connection, job, selection, workspace):
             transcript = {key: origin[key] for key in ("transcript_sha256", "transcript_generation") if key in origin}
             transcript = {key.removeprefix("transcript_"): value for key, value in transcript.items()}
         compatible_transcript = bool(transcript) and transcript == _asset(manifest.get("transcript.json", {}))
-        context = "subtitles" if captions else "transcript" if compatible_transcript else None
-        language = translation_origin.get("target_language") or project.get("language") or "auto"
+        context = "subtitles" if captions else "transcript" if compatible_transcript and not pause_origin else None
+        language = (item.get("subtitle_language") if pause_origin else translation_origin.get("target_language"))
+        language = language or project.get("language") or "auto"
         language = language.lower() if re.fullmatch(LANGUAGE, language) else "auto"
         identity = {"selection": selection, "source": original, "start": start, "end": end,
                     "transcript": transcript, "media": {name: _asset(value) for name, value in assets.items()}}
@@ -195,6 +198,9 @@ def _resolve(connection, job, selection, workspace):
             if (value := origin.get(key, item.get(key))) is not None:
                 identity[key] = value
         content = content_hash(original, start, end, captions, transcript)
+        if pause_origin:
+            identity["pause_plan"] = pause_origin["plan"]
+            content = digest([content, identity["pause_plan"]])
     except (KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(409, "La fuente de esta exportación no se pudo verificar.") from None
     target = {"kind": kind, "title": plain_text(title)[:120] if isinstance(title, str) else "",
@@ -203,6 +209,9 @@ def _resolve(connection, job, selection, workspace):
     resolved = {"target": target, "binding": identity, "content_sha256": content, "cues": captions}
     if translation_origin:
         resolved["translation_source_content_sha256"] = translation_origin["source_content_sha256"]
+    if pause_origin:
+        resolved["pause_source_content_sha256"] = pause_origin["source_content_sha256"]
+        resolved["pause_source_selection"] = pause_origin.get("source_selection")
     return resolved
 
 
@@ -228,7 +237,10 @@ def _current_saved(connection, job_id, selection, resolved):
 
 
 def _reusable(source, resolved):
-    return source["content_sha256"] in {resolved["content_sha256"], resolved.get("translation_source_content_sha256")}
+    if source["content_sha256"] in {resolved["content_sha256"], resolved.get("translation_source_content_sha256")}:
+        return True
+    return (source["content_sha256"] == resolved.get("pause_source_content_sha256")
+            and resolved.get("pause_source_selection") in (None, source["selection"]))
 
 
 def index(job_id, principal):
@@ -261,7 +273,11 @@ def read(job_id, selection, principal):
             continue
         entry = {key: row[key] for key in ("selection", "revision", "title")}
         if row["content_sha256"] != resolved["content_sha256"]:
-            entry.update(language=row["language"], translated_subtitles=True)
+            entry["language"] = row["language"]
+            if row["content_sha256"] == resolved.get("pause_source_content_sha256"):
+                entry["pause_edit"] = True
+            else:
+                entry["translated_subtitles"] = True
         reusable.append(entry)
     suggestion = max(suggestions, key=lambda row: (row["created_at"], row["id"])) if suggestions else None
     return {"selection": selection, "target": resolved["target"], "content_sha256": resolved["content_sha256"],
@@ -401,11 +417,14 @@ def reuse(job_id, payload, principal):
         source = saved_for_selection(connection, job_id, payload.source_selection)
         if (not source or payload.source_selection == payload.selection or source["revision"] != payload.source_revision
                 or not _reusable(source, resolved)):
-            raise HTTPException(409, "Los textos se pueden reutilizar en una exportación con el mismo contenido o en su traducción vinculada.")
+            raise HTTPException(409, "Elegí los textos de una versión vinculada del mismo contenido.")
         fields = {key: source[key] for key in ("language", "title", "description", "hashtags")}
         fields["reused_from"] = {key: source[key] for key in ("selection", "revision", "content_sha256")}
         if source["content_sha256"] != resolved["content_sha256"]:
-            fields["reused_from"]["translated_subtitles"] = True
+            if source["content_sha256"] == resolved.get("pause_source_content_sha256"):
+                fields["reused_from"]["pause_edit"] = True
+            else:
+                fields["reused_from"]["translated_subtitles"] = True
         return _save(connection, job_id, resolved, payload.revision, fields)
 
 

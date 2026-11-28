@@ -103,7 +103,7 @@ def _source_asset(job, workspace):
     return publication._asset(item)
 
 
-def _source(connection, job, ref, workspace):
+def _source(connection, job, ref, workspace, *, for_pauses=False):
     project = job["payload"]
     job_id = project["id"]
     original = _source_asset(job, workspace)
@@ -131,6 +131,8 @@ def _source(connection, job, ref, workspace):
             selection = clip_package.export_selection(document, job_id, workspace).get("archive_selection")
             if not selection:
                 raise HTTPException(409, "La exportación todavía no está disponible.")
+    if item.get("pause_origin"):
+        raise HTTPException(422, "Elegí una revisión de un recorte continuo.")
     try:
         start, end = validate_range(float(item["start"]), float(item["end"]), project["media"]["duration_seconds"])
         duration = round(end - start, 3)
@@ -138,7 +140,7 @@ def _source(connection, job, ref, workspace):
         options = Presentation.model_validate(item.get("options", {})).model_dump()
     except (KeyError, TypeError, ValueError):
         raise HTTPException(409, "No se pudo verificar el intervalo o los subtítulos de esa revisión.") from None
-    if not cues:
+    if not cues and not for_pauses:
         raise HTTPException(422, "La revisión elegida no tiene subtítulos para traducir.")
     origin = item.get("translation_origin", {})
     audio = _language(item.get("audio_language") or origin.get("audio_language") or project.get("language"))
@@ -156,10 +158,17 @@ def _source(connection, job, ref, workspace):
     for key in ("logo", "style_template"):
         if item.get(key):
             source[key] = item[key]
+    if for_pauses:
+        source["transcript"] = publication._asset(job["manifest"].get("transcript.json", {}))
+        source["content_sha256"] = publication.content_hash(original, start, end, publication._cues(cues, duration),
+                                                            source["transcript"])
+        for key in ("translation_origin", "selection_origin", "word_highlight"):
+            if item.get(key):
+                source[key] = item[key]
     return source
 
 
-def _available_sources(connection, job, workspace):
+def _available_sources(connection, job, workspace, *, for_pauses=False):
     project = job["payload"]
     job_id = project["id"]
     refs = []
@@ -175,7 +184,11 @@ def _available_sources(connection, job, workspace):
     sources = []
     for ref in refs:
         try:
-            sources.append(_source(connection, job, ref, workspace)["source"])
+            item = _source(connection, job, ref, workspace, for_pauses=for_pauses)
+            descriptor = item["source"]
+            if for_pauses and item.get("translation_origin"):
+                descriptor = {**descriptor, "translated": True}
+            sources.append(descriptor)
         except HTTPException:
             continue
     return sources

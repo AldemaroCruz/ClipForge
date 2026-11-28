@@ -119,6 +119,13 @@
           });
           if (translation) links.append(translation);
         }
+        if (item.archive_selection) {
+          const pause = window.ClipForgePauses?.button(id, {
+            kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
+            start: item.start, end: item.end,
+          });
+          if (pause) links.append(pause);
+        }
         article.append(player, links);
         const include = zip?.includeExport(id, "manual", item.id, "clip manual " + range);
         if (include) article.append(include);
@@ -140,16 +147,17 @@
 
   function showFocusedExport() {
     if (!focusedExport) return;
-    const card = [...results.children].find(element => element.dataset.exportId === focusedExport);
+    const card = [...results.children].find(element => element.dataset.exportId === focusedExport.id);
     if (!card) return;
+    const {selector} = focusedExport;
     focusedExport = null;
     card.scrollIntoView({block: "nearest"});
-    card.querySelector("button[data-subtitle-translation]")?.focus({preventScroll: true});
+    card.querySelector(selector)?.focus({preventScroll: true});
   }
 
-  function focusExport(id, exportId) {
+  function focusExport(id, exportId, selector = "button[data-subtitle-translation]") {
     if (id !== jobId) return;
-    focusedExport = exportId;
+    focusedExport = {id: exportId, selector};
     details.open = true;
     showFocusedExport();
   }
@@ -159,7 +167,7 @@
     try {
       const response = await auth.json(url(id, "/exports"));
       if (!visible(id, view)) return;
-      const exports = response.exports.filter(item => idPattern.test(item.id) && item.clip_file === "manual.mp4"
+      const exports = response.exports.filter(item => !item.pause_origin && idPattern.test(item.id) && item.clip_file === "manual.mp4"
         && Number.isFinite(item.start) && Number.isFinite(item.end));
       renderExports(id, exports);
       if (exports.some(item => activeStates.has(item.status))) {

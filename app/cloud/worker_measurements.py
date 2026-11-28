@@ -16,11 +16,16 @@ ENTRY_ENV = "CLIPFORGE_WORKER_ENTRY_EPOCH"
 CLAIM_ENV = "CLIPFORGE_WORKER_CLAIM_EPOCH"
 MODULE_ENTRY_ENV = "CLIPFORGE_WORKER_MODULE_ENTRY_EPOCH"
 IMPORTS_END_ENV = "CLIPFORGE_WORKER_IMPORTS_END_EPOCH"
+WRAPPER_ENTRY_ENV = "CLIPFORGE_WORKER_WRAPPER_ENTRY_EPOCH"
+PYTHON_LAUNCH_ENV = "CLIPFORGE_WORKER_PYTHON_LAUNCH_EPOCH"
+IMPORT_SECONDS_ENV = "CLIPFORGE_WORKER_IMPORT_SECONDS"
+IMPORTS_TO_DRAIN_ENV = "CLIPFORGE_WORKER_IMPORTS_TO_DRAIN_SECONDS"
+DRAIN_TO_CLAIM_ENV = "CLIPFORGE_WORKER_DRAIN_TO_CLAIM_SECONDS"
 SCRATCH_PREFIX = "clipforge-worker-"
 SAMPLE_INTERVAL_SECONDS = 2
 CGROUP = Path("/sys/fs/cgroup")
 PROC = Path("/proc")
-STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection", "render", "publish"}
+STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection", "analyze", "render", "publish"}
 
 
 def scratch_context():
@@ -127,6 +132,39 @@ def _env_epoch(name):
     return value if math.isfinite(value) and value > 0 else None
 
 
+def startup_identity():
+    execution = os.getenv("CLOUD_RUN_EXECUTION", "")
+    if not re.fullmatch(r"clipforge-int-worker-[a-z0-9]{5,12}", execution):
+        return {}
+    identity = {"execution": execution}
+    for key, variable, digits in (("task_index", "CLOUD_RUN_TASK_INDEX", 3),
+                                  ("task_attempt", "CLOUD_RUN_TASK_ATTEMPT", 2)):
+        value = os.getenv(variable, "")
+        if re.fullmatch(rf"0|[1-9][0-9]{{0,{digits}}}", value):
+            identity[key] = int(value)
+    return identity
+
+
+def startup_markers():
+    return {key: stamp for key, variable in (("wrapper_entry_epoch", WRAPPER_ENTRY_ENV),
+                                              ("python_launch_epoch", PYTHON_LAUNCH_ENV))
+            if (stamp := _env_epoch(variable)) is not None}
+
+
+def _local_startup_seconds():
+    timings = {}
+    for key, variable in (("python_module_to_imports_complete", IMPORT_SECONDS_ENV),
+                          ("imports_complete_to_drain", IMPORTS_TO_DRAIN_ENV),
+                          ("drain_to_claim_return", DRAIN_TO_CLAIM_ENV)):
+        try:
+            value = float(os.getenv(variable, ""))
+        except ValueError:
+            continue
+        if _valid_seconds(value):
+            timings[key] = value
+    return timings
+
+
 def completed_receipt(directory, task, timings):
     """Capture a completed task's timings within the same publication fence."""
     directory = Path(directory)
@@ -141,11 +179,11 @@ def completed_receipt(directory, task, timings):
         stamp = _env_epoch(variable)
         if stamp is not None:
             timestamps[name] = stamp
-    execution = os.getenv("CLOUD_RUN_EXECUTION", "")
     operation = task.get("dispatch_operation") or ""
-    startup = {"module_entry_epoch": _env_epoch(MODULE_ENTRY_ENV), "imports_end_epoch": _env_epoch(IMPORTS_END_ENV)}
-    if re.fullmatch(r"clipforge-int-worker-[a-z0-9]{5,12}", execution):
-        startup["execution"] = execution
+    startup = {"module_entry_epoch": _env_epoch(MODULE_ENTRY_ENV), "imports_end_epoch": _env_epoch(IMPORTS_END_ENV),
+               **startup_identity(), **startup_markers()}
+    if local_seconds := _local_startup_seconds():
+        startup["monotonic_seconds"] = local_seconds
     if re.fullmatch(r"projects/(?:clipforgebeta2|816643438938)/locations/us-central1/operations/[a-z0-9-]{8,80}", operation):
         startup["dispatch_operation"] = operation
     return {"schema": 1, "task_id": task["id"], "fence": task["fence"],

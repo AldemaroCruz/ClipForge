@@ -21,7 +21,7 @@ from ..editorial import EditorialContent, DraftUpdate, ProjectName, RangeChange,
 from ..logo_placement import LogoPlacement
 from ..presentation import Presentation, ExportRequest, separate_highlight
 from ..subtitles import SubtitleError, cues_from_segments, to_srt, to_vtt, validate_cues
-from . import caption_styles, clip_captions, clip_package, creator_logos, project_deletion, publication, transcript_selection, translation
+from . import caption_styles, clip_captions, clip_package, creator_logos, pauses, project_deletion, publication, transcript_selection, translation
 from . import word_highlight
 from . import editorial_selection as selection
 from . import repository as repo
@@ -383,6 +383,56 @@ def subtitle_translation_status(job_id: str, run_id: str, request: Request, resp
              dependencies=[Depends(_int_product_route)])
 def save_subtitle_translation(job_id: str, run_id: str, payload: translation.DraftRequest, request: Request):
     return translation.save_draft(job_id, run_id, payload, request.state.principal, VERSION)
+
+
+@router.get("/jobs/{job_id}/pause-reviews", dependencies=[Depends(_int_product_route)])
+def pause_reviews(job_id: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return pauses.index(job_id, request.state.principal)
+
+
+@router.post("/jobs/{job_id}/pause-reviews", status_code=202, dependencies=[Depends(_int_product_route)])
+def analyze_pauses(job_id: str, payload: pauses.ReviewRequest, request: Request):
+    item = pauses.analyze(job_id, payload, request.state.principal)
+    return _dispatch(item) if item["status"] == "queued" else item
+
+
+@router.get("/jobs/{job_id}/pause-reviews/{review_id}", dependencies=[Depends(_int_product_route)])
+def read_pause_review(job_id: str, review_id: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    item = pauses.read_review(job_id, review_id, request.state.principal)
+    if _needs_dispatch(job_id, pauses.ANALYSIS, [item]):
+        _dispatch({})
+    return item
+
+
+@router.post("/jobs/{job_id}/pause-reviews/{review_id}/renders", status_code=202,
+             dependencies=[Depends(_int_product_route)])
+def render_pause_preview(job_id: str, review_id: str, payload: pauses.RenderRequest, request: Request):
+    item = pauses.make_preview(job_id, review_id, payload, request.state.principal)
+    return _dispatch(item) if item["status"] == "queued" else item
+
+
+@router.get("/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}", dependencies=[Depends(_int_product_route)])
+def read_pause_preview(job_id: str, review_id: str, render_id: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    item = pauses.read_render(job_id, review_id, render_id, request.state.principal)
+    if _needs_dispatch(job_id, pauses.RENDER, [item]):
+        _dispatch({})
+    return item
+
+
+@router.get("/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/preview",
+            dependencies=[Depends(_int_product_route)])
+def pause_preview_file(job_id: str, review_id: str, render_id: str, request: Request):
+    asset = pauses.preview_asset(job_id, review_id, render_id, request.state.principal)
+    return _stream(asset, request, "vista-previa-pausas.mp4", True, chunk_large=True)
+
+
+@router.post("/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/approve",
+             dependencies=[Depends(_int_product_route)])
+def approve_pause_export(job_id: str, review_id: str, render_id: str, request: Request):
+    return pauses.approve(job_id, review_id, render_id, request.state.principal, VERSION)
 
 
 @router.put("/jobs/{job_id}/clips/{filename}/captions", status_code=202, dependencies=[Depends(_int_product_route)])
@@ -902,7 +952,7 @@ def export_file(job_id: str, export_id: str, filename: str, request: Request, in
         raise HTTPException(409, "La variante todavía no está disponible")
     if filename not in doc["manifest"]:
         raise HTTPException(404, "Archivo no encontrado")
-    translated_stem = clip_package.translated_stem(doc["payload"])
+    translated_stem = clip_package.pause_stem(doc["payload"]) or clip_package.translated_stem(doc["payload"])
     download_name = f"{translated_stem}.{filename.rsplit('.', 1)[1]}" if translated_stem else filename
     return _stream(doc["manifest"][filename], request, download_name, inline)
 

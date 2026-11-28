@@ -1,5 +1,6 @@
 """Real FFmpeg presentation pipeline. Original inputs are never overwritten."""
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -17,6 +18,9 @@ from .subtitles import to_ass, to_srt, to_vtt, validate_cues
 
 FFMPEG_TIMEOUT = 1800
 STDERR_LIMIT = 64 * 1024
+CUT_FRAME_RATE = 30
+CUT_GRID_MS = 100
+CUT_AUDIO_RATE = 48_000
 
 
 def _bounded_ffmpeg(command: list[str], timeout: float) -> tuple[int, str]:
@@ -84,12 +88,15 @@ def _filter_path(path: Path) -> str:
 
 def build_filter(options: Presentation, *, video_index: int = 0,
                  ass_path: Path | None = None, source_clock: bool = False,
-                 logo: LogoPlacement | None = None) -> str:
+                 logo: LogoPlacement | None = None, source_label: str | None = None) -> str:
     if isinstance(video_index, bool) or not isinstance(video_index, int) or video_index < 0:
         raise ValueError("Índice de pista de video inválido")
+    if source_label is not None and not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,24}", source_label):
+        raise ValueError("Etiqueta de video inválida")
     # Normalize sample aspect ratio before crop/pad. FFmpeg autorotation remains on.
     clock = "" if source_clock else "setpts=PTS-STARTPTS,"
-    prefix = f"[0:{video_index}]{clock}scale=trunc(iw*sar/2)*2:ih,setsar=1"
+    source_stream = source_label or f"0:{video_index}"
+    prefix = f"[{source_stream}]{clock}scale=trunc(iw*sar/2)*2:ih,setsar=1"
     contain = "scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2"
     cover = "scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2,crop=1080:1920"
     if options.framing == "contain":
@@ -124,11 +131,52 @@ def build_filter(options: Presentation, *, video_index: int = 0,
     return f"{graph};[{framed}]{tail}[outv]"
 
 
+def _cut_filter(kept: tuple[tuple[int, int], ...], source_ms: int, video_index: int) -> tuple[str, float]:
+    if not 2 <= len(kept) <= 21 or kept[0][0] != 0 or kept[-1][1] != source_ms:
+        raise ValueError("El plan de pausas debe conservar los extremos.")
+    previous_end = -1
+    for index, (start, end) in enumerate(kept):
+        if (type(start) is not int or type(end) is not int or not previous_end < start < end <= source_ms
+                or start % CUT_GRID_MS or (index < len(kept) - 1 and end % CUT_GRID_MS)):
+            raise ValueError("Los tramos no respetan el reloj del plan de pausas.")
+        previous_end = end
+    if type(video_index) is not int or video_index < 0:
+        raise ValueError("Índice de pista de video inválido")
+    count = len(kept)
+    video_labels = "".join(f"[sourcev{index}]" for index in range(count))
+    audio_labels = "".join(f"[sourcea{index}]" for index in range(count))
+    filters = [
+        f"[0:{video_index}]fps={CUT_FRAME_RATE}:start_time=0,split={count}{video_labels}",
+        f"[0:a:0]aresample={CUT_AUDIO_RATE}:async=1:first_pts=0,asplit={count}{audio_labels}",
+    ]
+    for index, (start, end) in enumerate(kept):
+        # Every internal edge has an exact video frame and audio sample. Keep
+        # the final fractional frame from the source range if present.
+        frame_start, frame_end = start * CUT_FRAME_RATE // 1000, (end * CUT_FRAME_RATE + 999) // 1000
+        audio_start, audio_end = start * CUT_AUDIO_RATE // 1000, end * CUT_AUDIO_RATE // 1000
+        filters.append(f"[sourcev{index}]trim=start_frame={frame_start}:end_frame={frame_end},"
+                       f"setpts=PTS-STARTPTS[cutv{index}]")
+        audio = f"[sourcea{index}]atrim=start_sample={audio_start}:end_sample={audio_end},asetpts=N/SR/TB"
+        fade = CUT_AUDIO_RATE * 6 // 1000
+        if index:
+            audio += f",afade=t=in:ss=0:ns={fade}"
+        if index < count - 1:
+            audio += f",afade=t=out:ss={audio_end - audio_start - fade}:ns={fade}"
+        filters.append(f"{audio}[cuta{index}]")
+    inputs = "".join(f"[cutv{index}][cuta{index}]" for index in range(count))
+    filters.append(f"{inputs}concat=n={count}:v=1:a=1[cutvideo][cutaudio]")
+    duration = sum(end - start for start, end in kept) / 1000
+    if duration < 1:
+        raise ValueError("La variante debe conservar al menos un segundo.")
+    return ";".join(filters), duration
+
+
 def render_clip(source: Path, output: Path, *, start: float, end: float,
                 options: Presentation, cues: list[dict[str, Any]], video_index: int = 0,
                 threads: int = 2, runner: Callable[..., None] = run_ffmpeg,
                 pilot: bool = False, logo: LogoPlacement | None = None,
-                logo_path: Path | None = None, word_highlight: dict | None = None) -> bool:
+                logo_path: Path | None = None, word_highlight: dict | None = None,
+                kept: tuple[tuple[int, int], ...] | None = None) -> bool:
     if not 0 < end - start <= 60.001:
         raise ValueError("La duración de exportación debe ser mayor que 0 y no superar 60 segundos.")
     if (logo is None) != (logo_path is None):
@@ -140,6 +188,7 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
     encoding_limits = []
     video_clock = []
     audio_clock = "asetpts=PTS-STARTPTS"
+    cut_graph = ""
     if pilot:
         duration = min(duration, 60.0)
         encoding_limits = ["-maxrate", "2200k", "-bufsize", "4400k", "-b:a", "128k"]
@@ -148,6 +197,14 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
         # fill leading audio silence just as the pilot's transcription does.
         video_clock = ["-fps_mode:v", "passthrough", "-enc_time_base:v", "filter"]
         audio_clock = "aresample=async=1:first_pts=0"
+    if kept is not None:
+        if not pilot:
+            raise ValueError("El recorte de pausas requiere el reloj del piloto.")
+        cut_graph, duration = _cut_filter(kept, round(duration * 1000), video_index)
+        # The joined graph already lives on this frame grid. Give the muxer a
+        # frame duration, including for the final frame of the last segment.
+        video_clock = ["-r:v", str(CUT_FRAME_RATE), "-fps_mode:v", "cfr"]
+    audio_output = ["-map", "[cutaudio]"] if cut_graph else ["-map", "0:a:0", "-af", audio_clock]
     cues = validate_cues(cues, duration)
     if options.burn_subtitles and not cues:
         raise ValueError("No hay subtítulos para incrustar. Agrega texto o desactiva esa opción.")
@@ -167,13 +224,14 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
                         shadow=options.subtitle_shadow, **highlight)
         ass.write_text(script, encoding="utf-8")
         target = folder / "clip.mp4"
+        presentation_graph = build_filter(options, video_index=video_index, ass_path=ass,
+                                          source_clock=pilot, logo=logo, source_label="cutvideo" if cut_graph else None)
         runner(
             "-filter_complex_threads", max(1, threads),
             "-ss", f"{start:.3f}", "-protocol_whitelist", "file,pipe", "-i", source.resolve(),
             *logo_input, "-t", f"{duration:.3f}",
-            "-filter_complex", build_filter(options, video_index=video_index, ass_path=ass,
-                                            source_clock=pilot, logo=logo),
-            "-map", "[outv]", "-map", "0:a:0", "-af", audio_clock, *video_clock,
+            "-filter_complex", f"{cut_graph};{presentation_graph}" if cut_graph else presentation_graph,
+            "-map", "[outv]", *audio_output, *video_clock,
             "-c:v", "libx264", "-threads", max(1, threads), "-preset", "veryfast",
             "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", *encoding_limits,
             "-movflags", "+faststart", target,

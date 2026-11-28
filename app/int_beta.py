@@ -20,6 +20,7 @@ from .cloud.migrate_beta import (
 )
 from .cloud.migrate_project_deletions import project_deletion_schema_ready
 from .cloud.migrate_translation import translation_schema_ready
+from .cloud.migrate_pauses import pause_schema_ready
 from .cloud.migrate_word_highlight import caption_highlight_schema_ready
 from .cloud.pilot import router as pilot_router
 from .cloud.router import reconcile_project_cleanups, router as media_router
@@ -151,6 +152,7 @@ def health():
                     and styles_schema_ready(connection) and logos_schema_ready(connection)
                     and alignment_schema_ready(connection) and publication_schema_ready(connection)
                     and caption_highlight_schema_ready(connection) and translation_schema_ready(connection)
+                    and pause_schema_ready(connection)
                     and database_ready()):
                 return {"status": "ok", "profile": "int-beta"}
     except (SQLAlchemyError, AuthConfigurationError):

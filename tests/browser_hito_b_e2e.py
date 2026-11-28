@@ -100,7 +100,7 @@ class BrowserHitoBTest(unittest.TestCase):
         assets = {"beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
                   "beta.css": "text/css", "account.css": "text/css", "transcript.js": "text/javascript",
-                  "publication.js": "text/javascript", "translation.js": "text/javascript"}
+                  "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript"}
         if path == "/":
             route.fulfill(status=200, content_type="text/html", headers={"Content-Security-Policy": CSP},
                           body=(STATIC / "beta.html").read_bytes())
@@ -153,6 +153,9 @@ class BrowserHitoBTest(unittest.TestCase):
                           headers={"content-disposition": 'attachment; filename="publicacion.txt"'},
                           body="\n".join((saved["title"], saved["description"], " ".join(saved["hashtags"]))))
             return
+        if path == self.state.get("pause_fixture", {}).get("render", {}).get("preview_url"):
+            self.serve_webm(route, FRAMING_WEBM)
+            return
         data, status = self.api(path, request)
         route.fulfill(status=status, content_type="application/json", body=json.dumps(data))
 
@@ -195,6 +198,9 @@ class BrowserHitoBTest(unittest.TestCase):
         method = request.method
         if method in {"POST", "PUT", "DELETE"}:
             self.assertEqual(self.csrf, request.headers.get("x-csrf-token"))
+        pause_root = f"/jobs/{JOB}/pause-reviews"
+        if path == pause_root or path.startswith(pause_root + "/"):
+            return self.pause_api(path.removeprefix(pause_root), request)
         if path == "/environment":
             return {"environment": "INT", "revision": "b" * 40}, 200
         if path == "/auth/me":
@@ -923,6 +929,101 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertTrue(self.page.locator("#publication-dialog").evaluate(
             "dialog => dialog.clientWidth >= dialog.scrollWidth && dialog.getBoundingClientRect().right <= innerWidth"))
         self.assertEqual(2, len(self.state["publication_requests"]))
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def pause_api(self, path, request):
+        fixture = self.state["pause_fixture"]
+        method = request.method
+        review = fixture["review"]
+        render = fixture["render"]
+        review_path = "/" + review["id"]
+        render_path = review_path + "/renders/" + render["id"]
+        if not path and method == "GET":
+            return {"sources": [review["source"]], "reviews": [review] if fixture["analysis_requests"] else []}, 200
+        if not path and method == "POST":
+            fixture["analysis_requests"].append(request.post_data_json)
+            return {**review, "status": "queued", "candidates": []}, 202
+        if path == review_path and method == "GET":
+            return {**review, "renders": [render] if fixture["render_requests"] else []}, 200
+        if path == review_path + "/renders" and method == "POST":
+            fixture["render_requests"].append(request.post_data_json)
+            return {**render, "status": "queued", "preview_url": None}, 202
+        if path == render_path and method == "GET":
+            return render, 200
+        if path == render_path + "/approve" and method == "POST":
+            fixture["approve_requests"].append(request.post_data_json)
+            origin = {"source": review["source"], "review_id": review["id"], "render_id": render["id"], "plan": []}
+            item = {"id": "a" * 32, "title": "Variante E03", "draft_revision": 1, "status": "completed",
+                    "options": {}, "cues": [], "duration": render["duration"], "pause_origin": origin,
+                    "archive_selection": "export:" + "a" * 32 + ":1", "archive_files": ["mp4", "srt", "vtt"]}
+            self.state["approved"][1] = item
+            render["saved_export"] = {"id": item["id"], "revision": 1}
+            return render, 200
+        self.fail("Unexpected E03 browser request " + method + " " + path)
+
+    def test_review_pauses_pins_source_protects_original_and_reopens_exact_render(self):
+        self.store_draft(title="Recorte guardado", start=0, end=8,
+                         cues=[{"start": 0, "end": 2, "text": "Frase del original."}])
+        source = {"kind": "draft", "id": DRAFT, "revision": 1, "title": "Recorte guardado", "start": 0, "end": 8}
+        review_id, render_id = "9" * 32, "8" * 32
+        preview = f"/jobs/{JOB}/pause-reviews/{review_id}/renders/{render_id}/preview"
+        fixture = {"analysis_requests": [], "render_requests": [], "approve_requests": [],
+                   "review": {"id": review_id, "source": source, "status": "completed", "candidates": [
+                       {"id": "p1", "start": 1.2, "end": 1.8, "duration": .6, "listen_start": .2, "listen_end": 2.3},
+                       {"id": "p2", "start": 3.0, "end": 3.4, "duration": .4, "listen_start": 2.7, "listen_end": 4},
+                   ]},
+                   "render": {"id": render_id, "status": "completed", "pause_ids": ["p1"],
+                              "duration": 7.4, "preview_url": preview, "saved_export": None}}
+        self.state.update(status="completed", framing_source=FRAMING_WEBM, pause_fixture=fixture)
+        self.page.set_viewport_size({"width": 375, "height": 760})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.locator("#editorial-heading").click()
+        source_text = self.page.locator("#editorial-cues textarea").first
+        source_text.fill("Cambio sin guardar.")
+        self.page.locator("#editorial-pauses").click()
+        expect(self.page.locator("#pause-source-note")).to_contain_text("cambios sin guardar")
+        self.page.locator("#pause-analyze").click()
+        first = self.page.locator('[data-pause-candidate="p1"]')
+        other = self.page.locator('[data-pause-candidate="p2"]')
+        prepare = self.page.locator("#pause-render")
+        expect(first).not_to_be_checked()
+        expect(other).not_to_be_checked()
+        expect(prepare).to_be_disabled()
+        self.assertEqual([{"source": {"kind": "draft", "id": DRAFT, "revision": 1}}], fixture["analysis_requests"])
+        self.page.locator('[data-pause-listen="p1"]').click()
+        expect(self.page.locator("#pause-original")).to_have_attribute("src", f"/jobs/{JOB}/source")
+        expect(self.page.locator("#pause-listen-range")).to_contain_text("del original")
+        first.check()
+        expect(self.page.locator("#pause-duration")).to_have_text("Original · 8,00 s · Resultado · 7,40 s")
+        prepare.click()
+        approve = self.page.locator("#pause-approve")
+        expect(self.page.locator("#pause-preview")).to_have_attribute("src", preview)
+        expect(approve).to_be_visible()
+        other.check()
+        expect(approve).to_be_hidden()
+        expect(self.page.locator("#pause-preview")).not_to_have_attribute("src", preview)
+        other.uncheck()
+        expect(self.page.locator("#pause-preview")).to_have_attribute("src", preview)
+        self.assertTrue(self.page.locator("#pause-dialog").evaluate(
+            "dialog => dialog.getBoundingClientRect().right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth + 1"))
+        approve.click()
+        expect(self.page.locator("#pause-open")).to_be_visible()
+        self.assertEqual([{"pause_ids": ["p1"]}], fixture["render_requests"])
+        self.assertEqual([{}], fixture["approve_requests"])
+        self.page.locator("#pause-open").click()
+        expect(self.page.locator("[data-pause-variant]")).to_be_visible()
+        expect(source_text).to_have_value("Cambio sin guardar.")
+        self.page.reload()
+        self.page.locator("#editorial-heading").click()
+        self.page.locator("[data-pause-settings]").click()
+        expect(first).to_be_checked()
+        expect(other).not_to_be_checked()
+        expect(self.page.locator("#pause-open")).to_be_visible()
+        self.page.locator("#pause-original-open").click()
+        expect(source_text).to_have_value("Frase del original.")
+        self.assertEqual([], self.state["selection_posts"])
+        self.assertEqual([], self.state["publication_requests"])
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 

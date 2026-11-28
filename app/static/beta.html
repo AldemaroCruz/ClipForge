@@ -15,6 +15,7 @@
   <script src="/static/transcript.js" defer></script>
   <script src="/static/publication.js" defer></script>
   <script src="/static/translation.js" defer></script>
+  <script src="/static/pauses.js" defer></script>
   <script src="/static/beta.js" defer></script>
 </head>
 <body class="beta">
@@ -351,6 +352,7 @@
                 <div class="actions">
                   <button type="submit" id="editorial-save" class="secondary">Guardar borrador</button>
                   <button type="button" id="editorial-translate" class="secondary">Traducir subtítulos</button>
+                  <button type="button" id="editorial-pauses" class="secondary">Revisar pausas</button>
                   <button type="button" id="editorial-translation-source" class="secondary" hidden>Volver a la versión original</button>
                   <button type="button" id="editorial-export">Aprobar y exportar</button>
                 </div>
@@ -444,6 +446,47 @@
     </div>
     <p class="status beta-message" role="status" data-style-field="status"></p>
   </template>
+  <dialog id="pause-dialog" class="panel beta-dialog" aria-labelledby="pause-heading">
+    <div class="beta-panel-heading">
+      <h2 id="pause-heading">Revisar pausas</h2>
+      <button id="pause-close" type="button" class="secondary">Cerrar revisión</button>
+    </div>
+    <p id="pause-status" class="status beta-message" role="status"></p>
+    <section id="pause-workspace" hidden>
+      <label for="pause-source">Revisión fuente</label>
+      <select id="pause-source"></select>
+      <p id="pause-source-detail" class="muted"></p>
+      <p id="pause-source-note" class="muted" hidden></p>
+      <div class="actions">
+        <button id="pause-analyze" type="button">Analizar pausas</button>
+        <button id="pause-original-open" type="button" class="secondary">Volver a la versión original</button>
+      </div>
+      <section id="pause-review" aria-labelledby="pause-review-heading" hidden>
+        <h3 id="pause-review-heading">Pausas sugeridas</h3>
+        <p id="pause-guidance" class="muted">Escuchá cada pausa y marcá sólo las que quieras retirar.</p>
+        <ul id="pause-candidates" class="pause-candidates" aria-describedby="pause-guidance"></ul>
+        <section id="pause-listen" aria-labelledby="pause-listen-heading" hidden>
+          <h4 id="pause-listen-heading">Escuchar el original</h4>
+          <p id="pause-listen-range" class="muted"></p>
+          <video id="pause-original" controls playsinline preload="none" aria-label="Audio original con contexto"></video>
+        </section>
+        <p id="pause-duration" class="muted" role="status"></p>
+        <div class="actions">
+          <button id="pause-render" type="button" class="secondary">Preparar vista previa</button>
+        </div>
+      </section>
+      <section id="pause-result" aria-labelledby="pause-result-heading" hidden>
+        <h3 id="pause-result-heading">Vista previa de la variante</h3>
+        <p id="pause-render-info" class="status beta-message" role="status"></p>
+        <p id="pause-highlight-note" class="muted" hidden></p>
+        <video id="pause-preview" controls playsinline preload="metadata" aria-label="Resultado con los cortes aplicados" hidden></video>
+        <div class="actions">
+          <button id="pause-approve" type="button" hidden>Guardar y exportar variante</button>
+          <button id="pause-open" type="button" class="secondary" hidden>Ver variante guardada</button>
+        </div>
+      </section>
+    </section>
+  </dialog>
   <dialog id="translation-dialog" class="panel beta-dialog" aria-labelledby="translation-heading">
     <div class="beta-panel-heading">
       <h2 id="translation-heading">Traducir subtítulos</h2>

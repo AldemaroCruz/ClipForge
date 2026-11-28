@@ -145,13 +145,13 @@
 .beta-dialog::backdrop {
   background: rgb(5 10 18 / 78%);
 }
-#publication-dialog, #translation-dialog {
+#publication-dialog, #translation-dialog, #pause-dialog {
   width: min(44rem, calc(100% - 32px));
   max-width: none;
   max-height: calc(100% - 32px);
   overflow: auto;
 }
-#translation-dialog select {
+#translation-dialog select, #pause-dialog select {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -161,6 +161,33 @@
   background: #0f192b;
   color: inherit;
   font: inherit;
+}
+.pause-candidates {
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.pause-candidates li {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pause-candidates label {
+  margin: 0;
+  min-width: 0;
+}
+#pause-dialog video:not([hidden]) {
+  display: block;
+  width: 100%;
+  max-height: min(50vh, 22rem);
+  background: #080e18;
+  border-radius: 8px;
 }
 #translation-cues {
   max-height: 25rem;
