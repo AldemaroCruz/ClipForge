@@ -75,12 +75,16 @@ Disponible en INT para cuentas normales desde `a0d5a7c83f7c93f9c71136e054c7dde73
 
 ## Revisar pausas
 
+Disponible en INT para cuentas normales desde `33f565b9c7d345a46f92a447f70a5bc106fea177`. Tres creadores completaron el recorrido. En escritorio se comprobó un clip que pasó de 24,0 a 21,1 s al aprobar dos pausas. En pantalla estrecha se comprobó una variante con subtítulos traducidos estáticos. [Capturas y exportaciones del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857)
+
 1. En el editor o en la tarjeta de un clip continuo, abrí **Revisar pausas**, elegí su revisión guardada y pulsá **Analizar pausas**. Se admiten recortes de 1 a 60 segundos y el análisis acústico usa la transcripción y las marcas por palabra disponibles.
 2. Usá **Escuchar con contexto** y marcá exclusivamente las pausas que quieras quitar. El panel muestra los intervalos y las duraciones del original y del resultado. Podés conservar pausas expresivas, respiraciones y sonido ambiente según lo que oigas.
 3. Pulsá **Preparar vista previa** y escuchá los empalmes en el MP4 generado. **Guardar y exportar variante** conserva ese mismo MP4. Desde la tarjeta de la variante podés reabrir su revisión de pausas y volver al material original.
 4. Descargá el MP4, SRT y VTT o agregá la variante al ZIP mixto. El ZIP conserva los tramos de origen y sus tiempos de salida. En **Preparar textos para publicar**, podés elegir los textos ya guardados del original si siguen describiendo el resultado.
 
 El resaltado E01 se mantiene donde las marcas remapeadas siguen siendo válidas. El resultado puede mostrar texto estático donde falten marcas verificables. Las traducciones permanecen estáticas y se conservan las pausas que atraviesan sus subtítulos. Revisar pausas funciona sin consumo de IA.
+
+Las muestras WAV del original y del resultado permiten revisar los dos empalmes en los segundos 2,2 y 3,8 del resultado. La comparación técnica comprobó la sincronía. La escucha humana sigue pendiente. [Muestras de E03](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857)
 
 ## Base de continuidad y reversión de logos
 
