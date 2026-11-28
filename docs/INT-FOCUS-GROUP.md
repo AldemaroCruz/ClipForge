@@ -65,10 +65,12 @@ La aceptación comprobó el primer y el último término, las repeticiones, las 
 
 ## Traducir subtítulos
 
+Disponible en INT para cuentas normales desde `a0d5a7c83f7c93f9c71136e054c7dde73c5b05ca`. La aceptación comprobó ambos idiomas en escritorio y en una pantalla estrecha, con correcciones guardadas y un ZIP que incluye las variantes originales y traducidas. [Capturas y exportaciones de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46180247040/artifacts/15277508441)
+
 1. En el editor o en una tarjeta terminada, abrí **Traducir subtítulos**. Elegí la revisión fuente guardada y confirmá el idioma de sus subtítulos. Podés traducir de español a inglés o de inglés a español en recortes de 1 a 60 segundos.
-2. Abrí **Revisar texto y destino** para ver las frases que se enviarían. Autorizá el envío y pedí la traducción. El panel muestra si está en cola, en procesamiento o lista para revisar.
+2. Abrí **Revisar texto y destino** para ver las frases que se enviarían. Si hay cambios sin guardar, el panel indica cuál es la revisión fuente. Autorizá el envío y pedí la traducción. El panel muestra si está en cola, en procesamiento o lista para revisar. Cada intento nuevo usa una reserva del cupo compartido, que se reinicia a medianoche UTC.
 3. Revisá nombres, cifras, negaciones y legibilidad. Corregí los campos y pulsá **Guardar como variante**. El original y la variante quedan disponibles en sus tarjetas o en el selector de borradores.
-4. La variante conserva el audio y los tiempos de la revisión fuente. El editor identifica los dos idiomas y mantiene estáticos los subtítulos traducidos. Podés usar los controles de estilo, el logo y el encuadre. La versión original conserva su resaltado.
+4. La variante conserva el audio y los tiempos de la revisión fuente. El editor identifica los dos idiomas y mantiene estáticos los subtítulos traducidos. Podés usar los controles de estilo, el logo y el encuadre. Usá el enlace al original para volver a su borrador o a su tarjeta de exportación. Si el borrador original cambió después, el editor abre su revisión actual y te avisa. La traducción conserva la referencia y el texto de la revisión que se envió.
 5. Exportá el MP4, SRT y VTT. Los archivos de la variante llevan el código del idioma. Seleccioná el original y la variante para incluirlos en el ZIP mixto. En **Preparar textos para publicar** podés reutilizar de forma explícita los textos de publicación del original en su idioma, o solicitar otros desde ese panel por separado.
 
 ## Base de continuidad y reversión de logos
