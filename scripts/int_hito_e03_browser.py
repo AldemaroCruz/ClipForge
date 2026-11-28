@@ -36,6 +36,8 @@ RENDER_ERRORS = {
     "No se pudo preparar la vista previa. El clip original se conserva.",
     "Se interrumpió el procesamiento. El clip original se conserva.",
 }
+RENDER_FAILURE_CODES = {"PAUSE_SOURCE_CHANGED", "PAUSE_RENDER_FAILED", "WORKER_INTERRUPTED"}
+RENDER_FAILURE_STAGES = {"verify_source", "download", "render", "publish"}
 
 
 def path(job):
@@ -245,6 +247,11 @@ def track_preview(scene, tracker, began):
     error = item.get("error")
     if isinstance(error, str) and error in RENDER_ERRORS:
         snapshot["error"] = error
+    if valid and state == "failed":
+        for field, allowed in (("error_code", RENDER_FAILURE_CODES), ("failure_stage", RENDER_FAILURE_STAGES)):
+            value = item.get(field)
+            if isinstance(value, str) and value in allowed:
+                snapshot[field] = value
     if isinstance(receipt := item.get("processing_receipt"), dict):
         snapshot["receipt"] = {key: receipt[key] for key in (
             "schema", "task_id", "fence", "kind", "timestamps", "startup", "stage_seconds"

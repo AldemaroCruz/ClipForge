@@ -101,7 +101,10 @@ RUN find /app /opt/clipforge/models -xdev -type d -exec chmod 0555 {} + \
 USER 10001:10001
 RUN --network=none python -m app.model_source verify \
  && test -r /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf \
- && /opt/clipforge/media/bin/ffmpeg -hide_banner -filters | grep -Eq '^[[:space:].A-Z]+[[:space:]]ass[[:space:]]+V->V' \
+ && filters="$(/opt/clipforge/media/bin/ffmpeg -hide_banner -filters)" \
+ && for filter in ass overlay crop fps split aresample asplit trim setpts atrim asetpts afade concat; do \
+      printf '%s\n' "$filters" | awk -v name="$filter" '$2 == name {found=1} END {exit !found}' || exit 1; \
+    done \
  && python -c 'from app.media_binaries import resolve_media_binary; import ctranslate2, psycopg; assert psycopg.pq.__impl__ == "python"; resolve_media_binary("ffmpeg"); resolve_media_binary("ffprobe")'
 COPY --chmod=0555 app/worker_entrypoint.sh /opt/clipforge/worker-bin/python
 ENV PATH=/opt/clipforge/worker-bin:$PATH

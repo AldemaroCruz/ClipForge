@@ -77,6 +77,7 @@ def _render(item, saved):
     ready = item["status"] == "completed"
     return {"id": identity, "status": item["status"], "pause_ids": item["pause_ids"],
             "duration": item["plan"]["duration"], "plan": item["plan"], "error": item.get("error"),
+            "error_code": item.get("error_code"), "failure_stage": item.get("failure_stage"),
             "highlight_status": item.get("word_highlight", {}).get("status"),
             "preview_url": f"/jobs/{job_id}/pause-reviews/{review_id}/renders/{identity}/preview" if ready else None,
             "saved_export": {"id": identity, "revision": saved["revision"]} if saved else None,
@@ -293,6 +294,7 @@ def execute_task(task, workspace):
         repo.update_document(connection, job_id, kind, item)
     manifest = {}
     code = "PAUSE_SOURCE_CHANGED"
+    stage = "verify_source"
     with scratch_context() as cache:
         folder = Path(cache) / job_id
         folder.mkdir()
@@ -304,22 +306,27 @@ def execute_task(task, workspace):
                     or _alignment_asset(job) != snapshot["alignment_asset"]):
                 raise ValueError("The original generation or transcript changed")
             code = "PAUSE_AUDIO_UNAVAILABLE" if kind == ANALYSIS else "PAUSE_RENDER_FAILED"
+            stage = "download"
             began = time.monotonic()
             storage.download(job["manifest"]["input.mp4"], folder / "input.mp4", max_bytes=BETA_MAX_BYTES)
             record_stage(cache, timings, "download", began)
             began = time.monotonic()
             if kind == ANALYSIS:
+                stage = "analyze"
                 _process_analysis(job, item, folder / "input.mp4")
                 record_stage(cache, timings, "analyze", began)
             else:
+                stage = "render"
                 _process_render(job, item, task, folder, snapshot)
                 record_stage(cache, timings, "render", began)
                 began = time.monotonic()
+                stage = "publish"
                 prefix = f"workspaces/{workspace}/jobs/{job_id}/tasks/{task['id']}/{task['fence']}"
                 manifest = _publish(task, folder, prefix)
                 record_stage(cache, timings, "publish", began)
         except (OSError, ValueError, RuntimeError, storage.StorageError, HTTPException):
             failure(item, code)
+            item["failure_stage"] = stage
             repo.finish_task(task, item, {})
             return
         item.update(status="completed", completed_at=time.time())
