@@ -1343,7 +1343,7 @@ def main():
     d02_modes = {"d02-prepare", "d02", "d02-cleanup"}
     d03_modes = {"d03-prepare", "d03", "d03-cleanup"}
     e01_modes = {"e01", "e01-cleanup"}
-    e02_modes = {"e02-prepare", "e02", "e02-cleanup"}
+    e02_modes = {"e02-prepare", "e02-reuse-prepare", "e02", "e02-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
                                          *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes | e02_modes)])
     parser.add_argument("--commit", required=True)
@@ -1351,6 +1351,7 @@ def main():
     parser.add_argument("--api-revision", required=True)
     parser.add_argument("--video", type=Path)
     parser.add_argument("--d01-provider-evidence", type=Path)
+    parser.add_argument("--e02-provider-evidence", type=Path)
     parser.add_argument("--editorial-model", default="")
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
@@ -1360,24 +1361,32 @@ def main():
     try:
         require(COMMIT.fullmatch(args.commit), "commit_shape")
         require(not args.editorial_model or MODEL.fullmatch(args.editorial_model), "editorial_model_shape")
-        require(args.mode not in {"deletion-recheck", "e02"} or args.editorial_model, "editorial_model_required")
+        require(args.mode not in {"deletion-recheck", "e02", "e02-reuse-prepare"} or args.editorial_model,
+                "editorial_model_required")
         require(args.d01_provider_evidence is None or (
             args.mode == "d01" and args.d01_provider_evidence.is_absolute()
             and args.d01_provider_evidence.is_file() and not args.d01_provider_evidence.is_symlink()
             and args.d01_provider_evidence == args.report.parent / "d01-provider-baseline.json"
         ), "d01_provider_evidence_argument")
+        require((args.mode in {"e02", "e02-reuse-prepare"}) == (args.e02_provider_evidence is not None),
+                "e02_provider_evidence_required")
+        if args.e02_provider_evidence is not None:
+            require(args.e02_provider_evidence.is_absolute() and args.e02_provider_evidence.is_file()
+                    and not args.e02_provider_evidence.is_symlink()
+                    and args.e02_provider_evidence == args.report.parent / "e02-provider-baseline.json",
+                    "e02_provider_evidence_argument")
         revisions = cloud_revisions(args.frontend_revision, args.api_revision)
         report.update(commit=args.commit, revisions=revisions)
         shared_http.private_file(args.state, must_exist=args.mode in {
             "verify", "caption-color-baseline", "caption-color", "caption-color-cleanup", "mixed-zip", "d01", "d01-cleanup",
             "d02", "d02-cleanup",
             "d03", "d03-cleanup",
-            "e01-cleanup", "e02", "e02-cleanup",
+            "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup",
         })
         require(args.report != args.state, "report_and_state_paths_must_differ")
         shared_http.private_file(args.report, must_exist=False)
         require((args.mode in {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
-                               "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02"}
+                               "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02"}
                  and args.video is not None and args.video.is_absolute()
                  and args.video.is_file() and args.video.suffix.lower() == ".mp4") or
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
@@ -1440,7 +1449,8 @@ def main():
                     action(browser, args, admin, report)
                 elif args.mode in e02_modes:
                     from scripts import int_hito_e02_browser as e02
-                    action = {"e02-prepare": e02.prepare, "e02": e02.acceptance, "e02-cleanup": e02.cleanup}[args.mode]
+                    action = {"e02-prepare": e02.prepare, "e02-reuse-prepare": e02.reuse_prepare,
+                              "e02": e02.acceptance, "e02-cleanup": e02.cleanup}[args.mode]
                     action(browser, args, admin, report)
                 elif args.mode in caption_modes:
                     from scripts import int_hito_c_caption_color_browser as color

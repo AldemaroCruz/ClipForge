@@ -555,10 +555,12 @@ create_e02_fixture() {
 e02_acceptance() {
     local previous="$reports/previous-live.json" state="$DELIVERY_DIR/browser-private.json"
     local video="$DELIVERY_DIR/translation.mp4" owner job source_sha
+    local provider="$reports/e02-provider-baseline.json" prep="$reports/browser-e02-reuse-prepare.json"
+    local draft_id encoded_texts
     verify_focused_baseline e02 "$INT_E02_ACCEPTANCE"
     create_e02_fixture
     source_sha="$(sha256sum "$video" | cut -d ' ' -f 1)"
-    [[ "$source_sha" =~ ^[a-f0-9]{64}$ ]]
+    jq -e --arg original "$source_sha" '.status == "passed" and .replay.video_sha256 == $original' "$provider" >/dev/null
     browser_on_rollout "$previous" e02-prepare --video "$video"
     owner="$(jq -er '.owner_id | select(test("^[a-f0-9]{32}$"))' "$state")"
     job="$(jq -er '.job_id | select(test("^[a-f0-9]{32}$"))' "$state")"
@@ -572,7 +574,17 @@ e02_acceptance() {
     jq -e '.worker_configuration.cpu == "4" and .worker_configuration.memory == "4Gi" and
         .editorial.daily_limit == 100 and .editorial.api_daily_limit == 100' \
         "$reports/after-rollout.json" > /dev/null
-    browser_acceptance e02 --video "$video"
+    browser_acceptance e02-reuse-prepare --video "$video" --e02-provider-evidence "$provider"
+    draft_id="$(jq -er --arg commit "$GITHUB_SHA" --arg original "$source_sha" '
+        select(.commit == $commit and .status == "passed" and .phase == "e02-reuse-prepare")
+        | .reused_source | select(.fixture_sha256 == $original and .revision == 2)
+        | .id | select(test("^[a-f0-9]{32}$"))
+    ' "$prep")"
+    encoded_texts="$(jq -er '[.cues[].text] | tojson | @base64 | gsub("[+]"; "-") | gsub("/"; "_")' "$provider")"
+    [[ "$encoded_texts" =~ ^[A-Za-z0-9_-]{20,512}={0,2}$ ]]
+    run jobs execute clipforge-int-worker --wait --tasks=1 \
+        --args="-m,app.cloud.translation_fixture,$owner,$job,$source_sha,--replay,$draft_id,2,$encoded_texts"
+    browser_acceptance e02 --video "$video" --e02-provider-evidence "$provider"
 }
 
 capture_prior_worker() {

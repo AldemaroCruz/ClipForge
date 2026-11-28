@@ -11,6 +11,15 @@ TEXT = {
     "es": ("Lucía no vendió el equipo Atlas.", "Pesaba 14 kilogramos.", "Entregó 3 cajas en Córdoba."),
     "en": ("Maya did not sell the Orion camera.", "It weighed 18 kilograms.", "She delivered 5 boxes to Boston."),
 }
+E02_REPLAY = {
+    "run_id": "46177890510",
+    "artifact_id": "15276704346",
+    "report_sha256": "97810331979bb64eb8b9344b293b8bf34b56b57fbdf87c0d153604bf7277aa94",
+    "source_commit": "1e5785ca8ed8601e1b487cfb1d5d2714dfd5440f",
+    "video_sha256": "3ff333ffabc07faece8b212fd8463027919cbb8ef329c0418d23eaf51f249a8b",
+    "provider_run_id": "14a90b7f593e49c69a310ba3fa1ced62",
+}
+E02_REPLAY_TEXT_SHA256 = "9d814f659ceae1f5f1d405acbf6e58c7f63a4d2b89fc44d05b28dc6b134d78db"
 
 
 def cues(language):

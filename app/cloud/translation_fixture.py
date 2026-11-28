@@ -1,6 +1,7 @@
 """Seed only a verified synthetic INT upload for the bilingual rehearsal."""
 
 import argparse
+from base64 import b64decode
 import hashlib
 from io import BytesIO
 import json
@@ -18,7 +19,7 @@ from ..auth_db import get_engine
 from ..media import inspect_beta_media
 from ..presentation import Presentation
 from ..render import render_clip
-from . import editorial_selection, repository as repo, storage, transcript_selection
+from . import editorial_selection, repository as repo, storage, transcript_selection, translation
 from .caption_color_fixture import MAX_ORIGINAL, MIME, OWNER, SHA256, _locked_job
 from .config import beta_enabled, settings
 from .router import VERSION
@@ -82,7 +83,7 @@ def seed_drafts(connection, payload, manifest, options, fixture_revision):
     payload["translation_fixture_sources"] = {"es": drafts["es"]["id"], "en": exported["id"]}
 
 
-def seed(owner, job, expected_sha256):
+def protected_execution(owner, job, expected_sha256):
     if not (re.fullmatch(OWNER, owner) and re.fullmatch(OWNER, job) and re.fullmatch(SHA256, expected_sha256)):
         raise ValueError("Invalid synthetic translation fixture identifiers")
     cfg = settings()
@@ -91,6 +92,11 @@ def seed(owner, job, expected_sha256):
             or os.environ.get("CLOUD_RUN_JOB") != "clipforge-int-worker"
             or not re.fullmatch(r"clipforge-int-worker-[a-z0-9]+", execution)):
         raise ValueError("This fixture requires the protected INT worker execution")
+    return execution
+
+
+def seed(owner, job, expected_sha256):
+    execution = protected_execution(owner, job, expected_sha256)
     with get_engine().begin() as connection:
         workspace, document = _locked_job(connection, owner, job)
         payload = document["payload"]
@@ -137,13 +143,58 @@ def seed(owner, job, expected_sha256):
     return "prepared"
 
 
+def replay_english(owner, job, expected_sha256, draft_id, revision, encoded_texts):
+    protected_execution(owner, job, expected_sha256)
+    if (expected_sha256 != sample.E02_REPLAY["video_sha256"] or revision != 2
+            or not re.fullmatch(OWNER, draft_id) or not re.fullmatch(r"[A-Za-z0-9_-]{20,512}={0,2}", encoded_texts)):
+        raise ValueError("The requested replay does not match the pinned synthetic source")
+    raw = b64decode(encoded_texts, altchars=b"-_", validate=True)
+    if hashlib.sha256(raw).hexdigest() != sample.E02_REPLAY_TEXT_SHA256:
+        raise ValueError("The translated texts do not match the protected receipt")
+    texts = json.loads(raw)
+    reference = translation.SourceRef(kind="draft", id=draft_id, revision=revision)
+    with get_engine().begin() as connection:
+        workspace, document = _locked_job(connection, owner, job)
+        project = document["payload"]
+        if (project.get("acceptance_fixture") != FIXTURE or project.get("fixture_sha256") != expected_sha256
+                or project.get("translation_fixture_sources", {}).get("es") != draft_id):
+            raise ValueError("The project is not the exact prepared bilingual fixture")
+        snapshot = translation._source(connection, document, reference, workspace)
+        descriptor = snapshot["source"]
+        original = [{"id": f"c{index}", **cue} for index, cue in enumerate(sample.cues("es"), 1)]
+        if ((descriptor["start"], descriptor["end"]) != sample.SPAN["es"]
+                or (descriptor["audio_language"], descriptor["subtitle_language"]) != ("es", "es")
+                or snapshot["cues"] != original or not snapshot["options"]["subtitle_highlight_enabled"]
+                or not snapshot.get("logo") or not snapshot.get("style_template")):
+            raise ValueError("The saved Spanish revision differs from the protected sample")
+        if repo.list_documents(job, translation.KIND, connection):
+            raise ValueError("The prepared fixture already contains a translation")
+        proposed = [translation.TranslatedCue(id=cue["id"], text=value)
+                    for cue, value in zip(original, texts, strict=True)]
+        now = time.time()
+        item = {"id": uuid.uuid4().hex, "job_id": job, "status": "completed", "pilot": True,
+                "created_at": now, "completed_at": now, "source_language": "es", "target_language": "en",
+                "audio_language": "es", "snapshot": snapshot, "provider": "openai", "model": "gpt-6-luna",
+                "provider_calls_planned": 0, "provider_calls": 0, "provider_responses": 0,
+                "provider_response_received": False, "provider_models_received": [], "usage": {},
+                "cues": translation._merged_cues(original, proposed), "fixture_replay": sample.E02_REPLAY}
+        repo.insert_document(connection, job, translation.KIND, item)
+    return "replayed"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("owner")
     parser.add_argument("project")
     parser.add_argument("source_sha256")
+    parser.add_argument("--replay", nargs=3, metavar=("DRAFT", "REVISION", "TEXTS"))
     args = parser.parse_args()
-    print(json.dumps({"status": seed(args.owner, args.project, args.source_sha256), "fixture": FIXTURE}))
+    if args.replay:
+        draft_id, revision, texts = args.replay
+        status = replay_english(args.owner, args.project, args.source_sha256, draft_id, int(revision), texts)
+    else:
+        status = seed(args.owner, args.project, args.source_sha256)
+    print(json.dumps({"status": status, "fixture": FIXTURE}))
 
 
 if __name__ == "__main__":

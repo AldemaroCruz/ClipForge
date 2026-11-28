@@ -26,6 +26,7 @@ USAGE_KEYS = {"reservations": "provider_calls_planned", "calls": "provider_calls
               "responses": "provider_responses"}
 PENDING = {"queued", "running"}
 EXPORT_PENDING = PENDING | {"validating", "rendering"}
+REUSE_SCHEMA = "clipforge-int-e02-provider-continuation-1"
 MANUAL = ("Maya no vendió la cámara ORION.", "Pesaba 18 kilogramos.", "Entregó 5 cajas en Boston.")
 PUBLICATION = {"title": "El equipo Atlas", "description": "Datos del equipo y su entrega en Córdoba.",
                "hashtags": ["#Atlas", "#Córdoba"]}
@@ -70,6 +71,58 @@ def cleanup(browser, args, admin, report):
     d03.cleanup(browser, args, admin, report)
 
 
+def approved_reuse(args):
+    path = args.e02_provider_evidence
+    portal.require(path == args.report.parent / "e02-provider-baseline.json", "e02_verified_evidence_path")
+    value = json.loads(portal.shared_http.read_private(path, 16 * 1024))
+    portal.require(value["schema"] == REUSE_SCHEMA and value["status"] == "passed"
+                   and value["replay"] == sample.E02_REPLAY and value["provider"] == "openai"
+                   and value["model"] == args.editorial_model and value["original_usage"] == dict.fromkeys(USAGE_KEYS, 1)
+                   and portal.digest_of(args.video) == value["replay"]["video_sha256"],
+                   "e02_reviewed_prior_receipt_and_exact_current_fixture")
+    return value
+
+
+def check_fixture_project(page, job, args, report):
+    project = portal.open_saved_job(page, job)
+    config = d01.get_json(page, "/ai/config")
+    portal.require(config["provider"] == "openai" and config["configured"]
+                   and config["model"] == args.editorial_model and config["daily_limit"] == 100,
+                   "e02_real_existing_provider_model_and_shared_daily_quota")
+    report["daily_limit_utc"] = config["daily_limit"]
+    portal.require(project["language"] == "mul" and project["media"]["duration_seconds"] == sample.DURATION
+                   and project["fixture_sha256"] == portal.digest_of(args.video)
+                   and project["fixture_alignment"] == "synthetic_spoken_word_events",
+                   "e02_original_language_pair_and_synthetic_word_event_provenance")
+    report["fixture"] = {"sha256": project["fixture_sha256"], "language": "mul", "spans": sample.SPAN,
+                         "alignment": project["fixture_alignment"]}
+    return project
+
+
+def reuse_prepare(browser, args, admin, report):
+    approved = approved_reuse(args)
+    state = fixture.read_state(args.state)
+    job = state["job_id"]
+    report["synthetic_owners"] = [state["owner_id"]]
+    report["synthetic_projects"] = [job]
+    report["step"] = "e02_reuse_prepare_exact_styled_source"
+    with tempfile.TemporaryDirectory(prefix="e02-source-", dir=args.state.parent) as directory:
+        with portal.browser_page(browser) as page:
+            fixture.owned_session(page, state, args.commit)
+            project = check_fixture_project(page, job, args, report)
+            base = d01.get_json(page, f"/jobs/{job}/drafts/{project['translation_fixture_sources']['es']}")
+            original, style, media = make_original(page, job, base, Path(directory), args.report.parent, report)
+            portal.require(original["revision"] == approved["source"]["revision"]
+                           and original["cues"] == [{key: cue[key] for key in ("start", "end", "text")}
+                                                    for cue in approved["source_cues"]]
+                           and d01.get_json(page, root(job))["runs"] == [], "e02_prepared_same_source_without_a_provider_job")
+            report["reused_source"] = {"id": original["id"], "revision": original["revision"],
+                                       "original_export_id": media["identity"], "style_id": style["id"],
+                                       "fixture_sha256": project["fixture_sha256"]}
+            portal.check(report, "e02_native_e01_original_persisted_before_no_cost_fixture_replay")
+            portal.logout(page)
+
+
 def receipt(page, job, run):
     return d01.get_json(page, f"{root(job)}/{run}")
 
@@ -80,7 +133,7 @@ def record_run(report, item):
         "id", "status", "source", "source_language", "target_language", "audio_language",
         "provider", "model", "provider_models_received", "source_cues", *USAGE_KEYS.values(),
     ) if key in item}
-    for key in ("completed_at", "error_code", "usage", "cues", "saved_draft"):
+    for key in ("completed_at", "error_code", "usage", "cues", "saved_draft", "fixture_replay"):
         if key in item:
             row[key] = item[key]
     runs[item["id"]] = row
@@ -221,6 +274,7 @@ def save_variant(page, job, item, texts):
 
 def visible_static_editor(page, draft, evidence, label):
     page.locator("#translation-open").click()
+    page.wait_for_function("id => document.querySelector('#editorial-drafts:enabled')?.value === id", arg=draft["id"])
     active = page.locator("#editorial-translation-origin")
     active.wait_for()
     limitation = page.locator("#editorial-highlight-limitation")
@@ -322,6 +376,31 @@ def make_original(page, job, original, scratch, evidence, report):
     return saved, style, draft
 
 
+def reopen_prepared_original(page, job, project, args, report, scratch):
+    path = args.report.parent / "browser-e02-reuse-prepare.json"
+    stage = json.loads(portal.shared_http.read_private(path, 64 * 1024))
+    binding = stage["reused_source"]
+    portal.require(stage["phase"] == "e02-reuse-prepare" and stage["status"] == "passed"
+                   and stage["commit"] == args.commit and stage["revisions"] == report["revisions"]
+                   and stage["synthetic_projects"] == [job] and binding["fixture_sha256"] == project["fixture_sha256"]
+                   and binding["id"] == project["translation_fixture_sources"]["es"]
+                   and all(portal.ID.fullmatch(binding[key]) for key in ("id", "style_id", "original_export_id")),
+                   "e02_reloads_exact_current_run_original_preparation")
+    original = d01.get_json(page, f"/jobs/{job}/drafts/{binding['id']}")
+    style = d01.get_json(page, f"{styles.STYLES}/{binding['style_id']}")
+    portal.require(original["revision"] == binding["revision"] and original["style_template"]["id"] == style["id"]
+                   and original["options"][e01.HIGHLIGHT] and original["logo"] == style["logo"],
+                   "e02_reopened_original_with_active_style_and_logo")
+    e01.reopen_draft(page, job, original)
+    media, item = download_variant(page, job, binding["original_export_id"], scratch, original["cues"], sample.SPAN["es"])
+    prior_frames = stage["original_highlight"]
+    portal.require(item["draft_revision"] == original["revision"] and item["word_highlight"] == original["word_highlight"]
+                   and item["word_highlight_rendered"] and prior_frames["export_id"] == media["identity"],
+                   "e02_prepared_original_export_still_uses_same_e01_revision")
+    report["original_highlight"] = prior_frames
+    return original, style, media
+
+
 def save_publication(page, job, original):
     d03.open_panel(page, original)
     page.locator("#publication-language").fill("es")
@@ -417,7 +496,33 @@ def close_translation(page):
     page.locator("#translation-dialog").wait_for(state="hidden")
 
 
-def spanish_to_english(page, job, original, model, evidence, report):
+def replayed_es_to_en(page, job, review, approved, report):
+    runs = d01.get_json(page, root(job))["runs"]
+    portal.require(len(runs) == 1, "e02_only_one_prior_evidence_run_before_paid_en_es")
+    complete = receipt(page, job, runs[0]["id"])
+    record_run(report, complete)
+    portal.require(complete["fixture_replay"] == approved["replay"] and portal.ID.fullmatch(complete["id"])
+                   and complete["id"] != approved["replay"]["provider_run_id"]
+                   and complete["status"] == "completed" and complete["source"] == review["source"]
+                   and all(review["source"][key] == value for key, value in approved["source"].items() if key != "id")
+                   and complete["audio_language"] == complete["source_language"] == "es" and complete["target_language"] == "en"
+                   and complete["source_cues"] == review["cues"] == approved["source_cues"]
+                   and complete["cues"] == approved["cues"] and complete["saved_draft"] is None
+                   and complete["provider"] == approved["provider"] and complete["model"] == approved["model"]
+                   and complete["provider_models_received"] == [] and complete["usage"] == {}
+                   and all(complete[key] == 0 for key in USAGE_KEYS.values()),
+                   "e02_previous_paid_es_en_result_bound_to_current_exact_source_with_zero_new_calls")
+    ensure_fidelity(complete)
+    report["provider_evidence_reuse"] = {
+        **approved["replay"], "source": approved["source"], "previous_provider": approved["provider"],
+        "previous_model": approved["model"], "previous_provider_models_received": approved["provider_models_received"],
+        "previous_usage": approved["original_usage"], "previous_provider_usage": approved["original_provider_usage"],
+        "current_replay_id": complete["id"], "current_source": complete["source"],
+    }
+    return complete
+
+
+def spanish_to_english(page, job, original, model, evidence, report, approved):
     e01.reopen_draft(page, job, original)
     first = e01.cue_rows(page).first.locator(".caption-text")
     unsaved = first.input_value() + " E02 cambio sin guardar."
@@ -429,9 +534,7 @@ def spanish_to_english(page, job, original, model, evidence, report):
     portal.require(first.input_value() == unsaved and d01.get_json(page, f"/jobs/{job}/drafts/{original['id']}") == original,
                    "e02_unsaved_text_never_changes_consent_or_source_revision")
     dialog.screenshot(path=evidence / "e02-consent-es-en.png", animations="disabled")
-    initial, request, since = submit(page, job, review, report)
-    complete = wait_translation(page, job, initial["id"], since, model, report)
-    replay(page, job, request, complete)
+    complete = replayed_es_to_en(page, job, review, approved, report)
     fields = variant_fields(page, complete["cues"])
     texts = [field.input_value() for field in fields.all()]
     portal.require(texts == [cue["text"] for cue in complete["cues"]], "e02_ui_shows_exact_real_model_translation")
@@ -454,8 +557,8 @@ def spanish_to_english(page, job, original, model, evidence, report):
     page.wait_for_function("id => document.querySelector('#editorial-drafts').value === id", arg=original["id"])
     portal.require(page.locator("#editorial-highlight-enabled").is_checked(),
                    "e02_back_to_original_recovers_active_e01")
-    portal.check(report, "e02_real_es_en_exact_content_review_manual_term_correction_and_return_to_original")
-    return draft, request
+    portal.check(report, "e02_reused_prior_es_en_exact_content_review_manual_term_correction_and_return_to_original")
+    return draft
 
 
 def activate_saved_run(page, identity):
@@ -478,6 +581,7 @@ def english_to_spanish(page, job, source, model, evidence, report):
         response = route.fetch()
         if route.request.method == "GET" and response.status == 200:
             real = response.json()
+            record_run(report, real)
             observed.append(real)
             if real["status"] == "completed":
                 delayed.append(real)
@@ -565,6 +669,7 @@ def check_boundaries(browser, args, outsider, job, source, request):
 
 
 def acceptance(browser, args, admin, report):
+    approved = approved_reuse(args)
     state = fixture.read_state(args.state)
     outsider = d01.outsider_account(browser, args, admin)
     job = state["job_id"]
@@ -578,32 +683,25 @@ def acceptance(browser, args, admin, report):
             page.set_viewport_size({"width": 1280, "height": 900})
             fixture.owned_session(page, state, args.commit)
             portal.check_normal_permissions(page, report)
-            project = portal.open_saved_job(page, job)
-            config = d01.get_json(page, "/ai/config")
-            portal.require(config["provider"] == "openai" and config["configured"]
-                           and config["model"] == args.editorial_model and config["daily_limit"] == 100,
-                           "e02_real_existing_provider_model_and_shared_daily_quota")
-            report["daily_limit_utc"] = config["daily_limit"]
-            portal.require(project["language"] == "mul" and project["media"]["duration_seconds"] == sample.DURATION
-                           and project["fixture_sha256"] == portal.digest_of(args.video)
-                           and project["fixture_alignment"] == "synthetic_spoken_word_events",
-                           "e02_original_language_pair_and_synthetic_word_event_provenance")
-            report["fixture"] = {"sha256": project["fixture_sha256"], "language": "mul", "spans": sample.SPAN,
-                                 "alignment": project["fixture_alignment"]}
+            project = check_fixture_project(page, job, args, report)
             selected = project["translation_fixture_sources"]
-            base_es = d01.get_json(page, f"/jobs/{job}/drafts/{selected['es']}")
-            original_es, style, media_es = make_original(page, job, base_es, scratch, evidence, report)
+            original_es, style, media_es = reopen_prepared_original(page, job, project, args, report, scratch)
             media_en, original_en = download_variant(page, job, selected["en"], scratch, sample.cues("en"), sample.SPAN["en"])
+            initial_runs = d01.get_json(page, root(job))["runs"]
             portal.require(original_en["audio_language"] == original_en["subtitle_language"] == "en"
-                           and d01.get_json(page, root(job))["runs"] == [], "e02_exact_baked_english_source_and_no_initial_jobs")
+                           and len(initial_runs) == 1 and initial_runs[0].get("fixture_replay") == approved["replay"],
+                           "e02_exact_baked_english_source_and_no_unexpected_initial_jobs")
             saved_publication = save_publication(page, job, media_es)
 
-            report["step"] = "e02_es_en_review_generate_correct_and_return_to_original"
-            english, request_es = spanish_to_english(page, job, original_es, args.editorial_model, evidence, report)
+            report["step"] = "e02_reuse_prior_es_en_review_correct_and_return_to_original"
+            english = spanish_to_english(page, job, original_es, args.editorial_model, evidence, report, approved)
             report["step"] = "e02_en_es_manual_variant_before_late_real_result"
             spanish, request_en = english_to_spanish(page, job, original_en, args.editorial_model, evidence, report)
-            portal.require(report["usage"] == {"reservations": 2, "calls": 2, "responses": 2},
-                           "e02_two_real_provider_calls_total")
+            portal.require(report["usage"] == dict.fromkeys(USAGE_KEYS, 1),
+                           "e02_expected_real_provider_calls_this_run")
+            report["usage_across_runs"] = {
+                key: count + approved["original_usage"][key] for key, count in report["usage"].items()
+            }
             report["step"] = "e02_relogin_static_style_audio_subtitles_and_render"
             portal.logout(page)
             fixture.owned_session(page, state, args.commit)
@@ -636,7 +734,7 @@ def acceptance(browser, args, admin, report):
             portal.check(report, "e02_original_assets_and_publication_explicitly_pinned_in_mixed_zip")
 
             report["step"] = "e02_owner_boundary_and_tombstone"
-            check_boundaries(browser, args, outsider, job, english, request_es)
+            check_boundaries(browser, args, outsider, job, english, request_en)
             portal.require(portal.browser_post(page, f"/jobs/{job}/deletion", {})["status"] == 202
                            and portal.browser_get(page, root(job))["status"] == 404
                            and d02.browser_post_json(page, root(job), request_en)["status"] == 404,

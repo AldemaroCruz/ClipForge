@@ -479,16 +479,20 @@
     }
   }
 
+  function draftOption(item) {
+    return new Option(item.title + " · revisión " + item.revision + " · " + item.id.slice(0, 8), item.id);
+  }
+
   async function loadDrafts(state, restore = false) {
     try {
       const result = await request(state, "/drafts?limit=100");
       if (!visible(state)) return;
       const drafts = result.drafts.filter(item => idPattern.test(item.id));
+      if (state.draft && !drafts.some(item => item.id === state.draft.id)) drafts.push(state.draft);
       el("draft-empty").hidden = Boolean(drafts.length);
       el("draft-label").hidden = !drafts.length;
       el("drafts").hidden = !drafts.length;
-      el("drafts").replaceChildren(new Option("Elegir un borrador", ""), ...drafts.map(item =>
-        new Option(item.title + " · revisión " + item.revision + " · " + item.id.slice(0, 8), item.id)));
+      el("drafts").replaceChildren(new Option("Elegir un borrador", ""), ...drafts.map(draftOption));
       if (state.draft) el("drafts").value = state.draft.id;
       if (restore && !state.draft && drafts.length) await openDraft(state, drafts[0].id);
     } catch (error) {
@@ -1346,7 +1350,12 @@
     }
     state.range = {start: item.start, end: item.end};
     el("draft-form").hidden = false;
-    el("drafts").value = item.id;
+    const draftMenu = el("drafts");
+    if (![...draftMenu.options].some(option => option.value === item.id)) draftMenu.append(draftOption(item));
+    draftMenu.value = item.id;
+    draftMenu.hidden = false;
+    el("draft-label").hidden = false;
+    el("draft-empty").hidden = true;
     el("title").value = item.title;
     el("start").max = state.duration;
     el("end").max = state.duration;

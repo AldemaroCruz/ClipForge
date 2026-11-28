@@ -973,11 +973,45 @@ jobs:
               app/ai_provider.py|app/translation_fixture.py|app/int_beta.py|app/int_beta_proxy.py) ;;
               app/cloud/clip_package.py|app/cloud/clip_captions.py|app/cloud/dispatch.py|app/cloud/migrate_beta.py|app/cloud/migrate_translation.py|app/cloud/translation_fixture.py|app/cloud/project_deletion.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/translation.py|app/cloud/word_highlight.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
               app/static/beta.html|app/static/beta.js|app/static/beta.css|app/static/editorial.js|app/static/mvp.css|app/static/mvp.js|app/static/publication.js|app/static/translation.js) ;;
-              scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_c_styles_evidence.py|scripts/int_hito_e02_browser.py|scripts/int_hito_e02_startup.sh|scripts/int_hito_e02_startup.py) ;;
+              scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_c_styles_evidence.py|scripts/int_hito_e02_browser.py|scripts/int_hito_e02_provider_evidence.py|scripts/int_hito_e02_startup.sh|scripts/int_hito_e02_startup.py) ;;
               tests/browser_hito_b_e2e.py|tests/test_cloud_worker_scratch.py|tests/test_e02_startup.py|tests/test_subtitle_translation.py|tests/test_translation_fixture.py) ;;
               *) printf 'Outside the E02 release scope: %s\n' "$path" >&2; exit 1 ;;
             esac
           done
+
+      - name: Constrain reuse to the verified Spanish to English response
+        if: inputs.focused_e02
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=1e5785ca8ed8601e1b487cfb1d5d2714dfd5440f
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --name-only --no-renames -z "$source" HEAD | while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/int-hito-b.yml|app/cloud/translation_fixture.py|app/static/editorial.js|app/translation_fixture.py) ;;
+              scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_e02_browser.py|scripts/int_hito_e02_provider_evidence.py) ;;
+              tests/browser_hito_b_e2e.py|tests/test_translation_fixture.py) ;;
+              *) printf 'Outside the E02 evidence continuation scope: %s\n' "$path" >&2; exit 1 ;;
+            esac
+          done
+          gh api repos/AldemaroCruz/ClipForge/actions/artifacts/15276704346 |
+            jq -e --arg source "$source" '
+              .name == "hito-b-int-46177890510-1-short" and .expired == false
+              and .digest == "sha256:3c30c5b43a1b00a2a240fd0a3a856dddd9de8521fead62c39953d01becbc4bcd"
+              and .workflow_run.id == 46177890510 and .workflow_run.head_sha == $source
+            ' >/dev/null
+
+      - name: Download the exact real Spanish to English evidence
+        if: inputs.focused_e02
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46177890510
+          artifact-ids: 15276704346
+          path: ${{ env.DELIVERY_DIR }}/e02-provider
+          merge-multiple: true
 
       - name: Download accepted E01 and startup receipts
         if: inputs.focused_e02
@@ -998,6 +1032,10 @@ jobs:
           receipt="$DELIVERY_DIR/reports/e02-baseline.json"
           python -m scripts.int_hito_c_styles_evidence --source "$DELIVERY_DIR/e02-baseline" \
             --commit "$GITHUB_SHA" --model "$INT_EDITORIAL_OPENAI_MODEL" --receipt "$receipt" --accepted-e02-base
+          python -m scripts.int_hito_e02_provider_evidence --source "$DELIVERY_DIR/e02-provider" \
+            --output "$DELIVERY_DIR/reports/e02-provider-baseline.json"
+          jq -e --arg model "$INT_EDITORIAL_OPENAI_MODEL" '.status == "passed" and .model == $model' \
+            "$DELIVERY_DIR/reports/e02-provider-baseline.json" >/dev/null
           printf 'INT_E02_ACCEPTANCE=%s\n' "$receipt" >> "$GITHUB_ENV"
 
       - name: Check the exact source scope of the reused evidence

@@ -982,6 +982,17 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([{"cues": [{"id": "c1", "text": "Eva did not see three boxes."},
                                     {"id": "c2", "text": "Each box weighed four kilograms."}]}],
                          self.state["translation_writes"])
+        self.page.evaluate("""() => {
+            const fetch = window.fetch.bind(window);
+            window.fetch = async (url, options) => {
+                const response = await fetch(url, options);
+                if (String(url).endsWith('/drafts?limit=100')) {
+                    await new Promise(resolve => { window.releaseTranslationDraftList = resolve; });
+                    window.fetch = fetch;
+                }
+                return response;
+            };
+        }""")
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("#translation-open").click()
         original = self.page.locator("#editorial-translation-origin")
@@ -990,6 +1001,14 @@ class BrowserHitoBTest(unittest.TestCase):
         highlight = self.page.locator("#editorial-highlight-enabled")
         expect(highlight).not_to_be_checked()
         expect(highlight).to_be_disabled()
+        expect(self.page.locator("#editorial-highlight-prepare")).to_be_hidden()
+        self.page.wait_for_function("() => typeof window.releaseTranslationDraftList === 'function'")
+        draft_menu = self.page.locator("#editorial-drafts")
+        self.assertEqual("8" * 32, draft_menu.input_value())
+        expect(draft_menu).to_be_disabled()
+        self.page.evaluate("() => window.releaseTranslationDraftList()")
+        expect(draft_menu).to_be_enabled()
+        expect(draft_menu).to_have_value("8" * 32)
         expect(self.page.locator("#editorial-start")).to_be_disabled()
         expect(self.page.locator('#editorial-cues [data-field="start"]').first).to_be_disabled()
         expect(source_text).to_have_value("Eva did not see three boxes.")
