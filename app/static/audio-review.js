@@ -49,6 +49,10 @@
     projectId = id;
   }
 
+  function isManualVariant(item) {
+    return Boolean(item.audio_origin && !item.pause_origin && !idPattern.test(item.draft_id));
+  }
+
   function button(id, item) {
     if (item.status !== "completed") return null;
     const origin = item.audio_origin;
@@ -253,5 +257,5 @@
   el("source-open").addEventListener("click", () => focusExport(view?.source, "[data-improve-audio]"));
   el("open").addEventListener("click", () => focusExport(view?.edit?.saved_export, "[data-audio-settings]"));
 
-  window.ClipForgeAudioReview = {selectProject, button};
+  window.ClipForgeAudioReview = {selectProject, button, isManualVariant};
 })();

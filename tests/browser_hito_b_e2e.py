@@ -1085,6 +1085,7 @@ class BrowserHitoBTest(unittest.TestCase):
             base = fixture["export"]
             self.state["approved"][edit_id] = {
                 **base, "id": edit_id, "title": base["title"] + " · Audio", "archive_kind": "audio",
+                "clip_file": "audio_" + edit_id[:8] + ".mp4",
                 "archive_selection": f"export:{edit_id}:1",
                 "audio_origin": {"edit_id": edit_id, "source": source, "settings": edit["settings"], "profile": "fixture"},
             }
@@ -1191,6 +1192,57 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual({**fixture["prepared"][-2], "retry": True}, fixture["prepared"][-1])
         self.assertEqual([], self.state["selection_posts"])
         self.assertEqual([], self.state["publication_requests"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_audio_manual_variant_stays_with_its_source_even_if_project_failed(self):
+        edit_id = "4" * 32
+        original_path = f"/jobs/{JOB}/exports/{EXPORT}/files/clip.mp4"
+        source = {"id": EXPORT, "revision": 7, "title": "Fragmento manual", "duration": 1.2,
+                  "media_url": original_path + "?inline=true"}
+        export = {"id": EXPORT, "status": "completed", "start": 1, "end": 2.2, "title": source["title"],
+                  "clip_file": "manual.mp4", "archive_selection": f"export:{EXPORT}:7",
+                  "archive_files": ["mp4", "srt", "vtt"]}
+        fixture = {"source": source, "export": export, "edits": {}, "prepared": [], "approved": [],
+                   "media": {original_path}, "media_requests": []}
+        self.state.update(status="failed", manual=export, audio_fixture=fixture)
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        manual_picker = self.page.get_by_text("Elegir fragmento del original")
+        manual_picker.click()
+        improve = self.page.locator(f'#mvp-results [data-improve-audio="{EXPORT}"]')
+        improve.click()
+        expect(self.page.locator("#audio-edit-source-detail")).to_contain_text("revisión 7")
+        self.page.locator("#audio-edit-level-volume").check()
+        self.page.locator("#audio-edit-prepare").click()
+        self.page.locator("#audio-edit-approve").click()
+        self.page.locator("#audio-edit-open").click()
+        card = self.page.locator(f'#mvp-results [data-audio-variant][data-export-id="{edit_id}"]')
+        saved = card.locator(f'[data-audio-settings="{edit_id}"]')
+        expect(saved).to_be_focused()
+        expect(card.get_by_role("link", name="Descargar MP4 con audio mejorado")).to_have_attribute(
+            "href", f"/jobs/{JOB}/exports/{edit_id}/files/clip.mp4")
+        self.assertEqual([{"source_id": EXPORT, "revision": 7, "level_volume": True, "reduce_noise": False}],
+                         fixture["prepared"])
+        self.page.reload()
+        manual_picker.click()
+        saved.click()
+        expect(self.page.locator("#audio-edit-level-volume")).to_be_checked()
+        self.page.locator("#audio-edit-source-open").click()
+        expect(improve).to_be_focused()
+        self.page.evaluate("""() => document.addEventListener('click', event => {
+            if (event.target instanceof HTMLAnchorElement && event.target.download) event.preventDefault();
+        }, {capture: true})""")
+        card.locator(f'input[data-archive-id="{edit_id}"]').check()
+        self.page.locator("#clip-zip-download").click()
+        self.until_text("#clip-zip-status", "Descarga iniciada para 1 clip.")
+        self.assertEqual([{"selection": [f"export:{edit_id}:1"], "inspect": ["1"]}], self.state["zip_requests"])
+        self.state["status"] = "completed"
+        self.page.reload()
+        manual_picker.click()
+        expect(saved).to_be_visible()
+        with self.page.expect_request("**/ai/config"):
+            self.page.locator("#editorial-heading").click()
+        expect(self.page.locator("[data-audio-variant]")).to_have_count(1)
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 

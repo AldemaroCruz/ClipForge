@@ -481,7 +481,11 @@
 
   async function focusSource(id, source, selector = "[data-pause-settings], [data-pause-review], a") {
     const state = view;
-    if (state?.id !== id || !source) return;
+    if (!source) return;
+    if (state?.id !== id) {
+      if (source.kind === "export") window.ClipForgeMvp?.focusExport(id, source.id, selector);
+      return;
+    }
     if (source.kind === "draft") {
       try {
         if (await openTranslationDraft(id, source.id) && state.draft.revision !== source.revision) {
@@ -1641,6 +1645,7 @@
       const result = await request(state, "/exports");
       if (!visible(state)) return;
       const exports = result.exports.filter(item => idPattern.test(item.id)
+        && !window.ClipForgeAudioReview?.isManualVariant(item)
         && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")));
       window.ClipForgeZip?.syncExports(state.id, "editorial", exports);
       const key = JSON.stringify(exports.map(item => [item.id, item.status, item.archive_selection, item.archive_files]));

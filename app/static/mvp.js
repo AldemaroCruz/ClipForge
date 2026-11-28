@@ -96,8 +96,13 @@
       const article = text("article", "", "beta-clip");
       article.dataset.exportId = item.id;
       const range = item.start.toFixed(2) + "–" + item.end.toFixed(2) + " s";
-      article.append(text("h3", "Clip manual"));
+      const title = item.audio_origin ? (item.title || "Clip manual · Audio") : "Clip manual";
+      article.append(text("h3", title));
       article.append(text("p", range + " del original", "muted"));
+      if (item.audio_origin) {
+        article.dataset.audioVariant = "";
+        article.append(text("p", "Variante con audio mejorado · revisión fuente " + item.audio_origin.source.revision, "muted"));
+      }
       if (item.status === "completed") {
         const files = url(id, "/exports/" + item.id + "/files/");
         const player = document.createElement("video");
@@ -105,23 +110,24 @@
         player.controls = true;
         player.playsInline = true;
         player.preload = "none";
-        player.setAttribute("aria-label", "Clip manual");
+        player.setAttribute("aria-label", title);
         const links = text("div", "", "actions");
         const available = Array.isArray(item.archive_files) ? item.archive_files : ["mp4", "srt", "vtt"];
-        for (const [extension, title] of [["mp4", "Descargar clip manual"], ["srt", "Subtítulos SRT"], ["vtt", "Subtítulos VTT"]]) {
-          if (available.includes(extension)) links.append(link(title, files + "clip." + extension));
+        const download = item.audio_origin ? "Descargar MP4 con audio mejorado" : "Descargar clip manual";
+        for (const [extension, label] of [["mp4", download], ["srt", "Subtítulos SRT"], ["vtt", "Subtítulos VTT"]]) {
+          if (available.includes(extension)) links.append(link(label, files + "clip." + extension));
         }
-        const publication = window.ClipForgePublication?.action(id, item.archive_selection, "Clip manual");
+        const publication = window.ClipForgePublication?.action(id, item.archive_selection, title);
         if (publication) links.append(publication);
         const audio = window.ClipForgeAudioReview?.button(id, item);
         if (audio) links.append(audio);
-        if (item.cues?.length && item.archive_selection) {
+        if (!item.audio_origin && item.cues?.length && item.archive_selection) {
           const translation = window.ClipForgeTranslation?.button(id, {
             kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
           });
           if (translation) links.append(translation);
         }
-        if (item.archive_selection) {
+        if (!item.audio_origin && item.archive_selection) {
           const pause = window.ClipForgePauses?.button(id, {
             kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
             start: item.start, end: item.end,
@@ -129,7 +135,7 @@
           if (pause) links.append(pause);
         }
         article.append(player, links);
-        const include = zip?.includeExport(id, "manual", item.id, "clip manual " + range);
+        const include = zip?.includeExport(id, "manual", item.id, (item.audio_origin ? title : "clip manual") + " " + range);
         if (include) article.append(include);
       } else {
         const label = item.status === "failed" ? "No se pudo generar este clip."
@@ -160,8 +166,12 @@
   function focusExport(id, exportId, selector = "button[data-subtitle-translation]") {
     if (id !== jobId) return;
     focusedExport = {id: exportId, selector};
-    details.open = true;
-    showFocusedExport();
+    if (details.open) {
+      showFocusedExport();
+      if (focusedExport) void refreshExports(id, currentView);
+    } else {
+      details.open = true;
+    }
   }
 
   async function refreshExports(id, view) {
@@ -169,7 +179,8 @@
     try {
       const response = await auth.json(url(id, "/exports"));
       if (!visible(id, view)) return;
-      const exports = response.exports.filter(item => !item.pause_origin && !item.audio_origin && idPattern.test(item.id) && item.clip_file === "manual.mp4"
+      const exports = response.exports.filter(item => idPattern.test(item.id) && !item.pause_origin
+        && (item.clip_file === "manual.mp4" || window.ClipForgeAudioReview?.isManualVariant(item))
         && Number.isFinite(item.start) && Number.isFinite(item.end));
       renderExports(id, exports);
       if (exports.some(item => activeStates.has(item.status))) {
