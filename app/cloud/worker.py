@@ -416,9 +416,9 @@ def drain(max_tasks=None, recovery=None):
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
-        if beta and execution:
+        if beta and identity:
             print(json.dumps({
-                "event": "worker_execution_finished", "execution": execution, **identity,
+                "event": "worker_execution_finished", **identity,
                 "status": "interrupted" if interrupted else outcome, "tasks_claimed": claimed,
                 "tasks_finished": completed, "idle_seconds": round(reuse.seconds_used, 6) if reuse else 0.0,
                 "supervisor_seconds": round(time.monotonic() - started_monotonic, 6),

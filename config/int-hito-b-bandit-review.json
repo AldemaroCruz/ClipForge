@@ -66,7 +66,7 @@
       "cwe": 78,
       "line": 19,
       "context_sha256": "17ea74bb79ba96edc39a8382a97f22993b80cc4088b3e2717a98917c60c1dd5a",
-      "source_sha256": "1184445144c587dae9baab8bd12511c579b65029776f5ca805950f60920e5e8d",
+      "source_sha256": "e48b2f0b93f61f4c61ed47dd773e6446568509c1b99f744703a6344b25429e7a",
       "reason": "Imports subprocess for the reviewed worker child, bounded waits and process-group termination."
     },
     {
@@ -77,7 +77,7 @@
       "cwe": 78,
       "line": 363,
       "context_sha256": "218a985e32d3d468184e18beeba5c6a5ab4c4a92738f5589dad71520409a4e3c",
-      "source_sha256": "1184445144c587dae9baab8bd12511c579b65029776f5ca805950f60920e5e8d",
+      "source_sha256": "e48b2f0b93f61f4c61ed47dd773e6446568509c1b99f744703a6344b25429e7a",
       "reason": "A fixed Python interpreter and worker module run without a shell. The child validates the UUID and fence from the claimed PostgreSQL task. The supervisor adds a path it allocated in private scratch to the inherited environment."
     },
     {
