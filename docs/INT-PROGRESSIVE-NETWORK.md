@@ -74,7 +74,26 @@ Direct VPC por sí misma.
 [Asignación de IP en Direct VPC](https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc#ip_address_allocation) ·
 [Recibos de limpieza C05](https://github.com/AldemaroCruz/ClipForge/actions/runs/46215010900/artifacts/15292022594)
 
-## Ampliación mínima y reversión
+## Ampliación aplicada en INT
+
+El 29 de noviembre a las 08:32 de Guatemala se amplió
+`clipforge-int-base-run` a `10.80.0.0/25`. Antes de ampliar la subred,
+se cambiaron al `/25` las dos reglas `hostssl` de los roles
+`clipforge_app` y `clipforge_migrator` en Noble, se validó la recarga de
+PostgreSQL y se retiró la clave temporal de OS Login. El firewall Noble
+conservó TCP/5432 y su identidad destino. El firewall histórico quedó
+en `10.80.0.0/26`.
+
+La lectura de Direct VPC pasó con 36 direcciones asignadas, 92 libres
+y cuatro bloques `/28` completos adicionales. Las ejecuciones
+`clipforge-int-beta-migrate-c4wqq` y `clipforge-int-worker-npqgh`
+comprobaron conexiones TLS 1.3 con `verify-full` a PostgreSQL Noble
+`10.80.1.3`. Cloud Run les asignó direcciones `10.80.0.16` y
+`10.80.0.32`, respectivamente.
+[Intento 1 y control de red](https://github.com/AldemaroCruz/ClipForge/actions/runs/46265340775/artifacts/15315415240) ·
+[Intento 2 del mismo SHA](https://github.com/AldemaroCruz/ClipForge/actions/runs/46265340775/attempts/2)
+
+## Procedimiento de ampliación y reversión
 
 La ampliación propuesta mantiene la subred `clipforge-int-base-run` y cambia
 su rango primario a `10.80.0.0/25`. La VPC es regional y sólo contiene esta

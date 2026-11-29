@@ -755,6 +755,43 @@ capture_progressive_workers() {
         > "$1"
 }
 
+progressive_case() {
+    local rollout="$1" phase="$2" mode="$3" video="$4" preparation="$5"
+    local ready="$DELIVERY_DIR/$2-ready.json" owner job sha md5 bytes expected source observer
+    jq -e '.status == "passed" and (.subject |
+        (.owner_id | test("^[a-f0-9]{32}$")) and (.job_id | test("^[a-f0-9]{32}$")) and
+        (.source_sha256 | test("^[a-f0-9]{64}$")) and (.source_md5 | test("^[a-f0-9]{32}$")) and
+        (.source_bytes | type == "number" and . > 0 and . <= 67108864 and . == floor))' "$preparation" >/dev/null
+    IFS=$'\t' read -r owner job sha md5 bytes < <(jq -er \
+        '.subject | [.owner_id,.job_id,.source_sha256,.source_md5,.source_bytes] | @tsv' "$preparation")
+    [[ "$(sha256sum "$video" | cut -d ' ' -f 1)" == "$sha" && "$(stat -c %s "$video")" == "$bytes" ]]
+    expected="$(jq -er '.commit | select(test("^[a-f0-9]{40}$"))' "$rollout")"
+    source="$(cat scripts/int_hito_progressive_fixture.py)"
+    [[ -n "$source" && "$source" != *~* && ! -e "$ready" ]]
+
+    browser_on_rollout "$rollout" "$phase" --video "$video" &
+    observer=$!
+    local deadline=$((SECONDS + 90))
+    while [[ ! -f "$ready" ]] && kill -0 "$observer" 2>/dev/null && (( SECONDS < deadline )); do
+        sleep 1
+    done
+    if ! jq -e --arg owner "$owner" --arg job "$job" '. == {job_id:$job,owner_id:$owner}' "$ready" >/dev/null; then
+        kill "$observer" 2>/dev/null || true
+        wait "$observer" || true
+        return 1
+    fi
+    capture_progressive_workers "$reports/progressive-work-before-$mode.json"
+    if ! run jobs execute clipforge-int-worker --wait --tasks=1 \
+        --args="^~^-c~$source~$mode~$owner~$job~$sha~$md5~$bytes~$expected" \
+        --format='json(metadata.name,status.completionTime,status.succeededCount)' > "$reports/progressive-execution-$mode.json"; then
+        kill "$observer" 2>/dev/null || true
+        wait "$observer" || true
+        return 1
+    fi
+    : > "$DELIVERY_DIR/$phase-fixture-done"
+    wait "$observer"
+}
+
 progressive_acceptance() {
     local previous="$reports/previous-live.json"
     local audio="$DELIVERY_DIR/chapter.mp3" video="$DELIVERY_DIR/progressive.mp4"
@@ -767,8 +804,8 @@ progressive_acceptance() {
         -ss 1000 -i "$audio" -t 165 -map 0:v:0 -map 1:a:0 -map_metadata -1 \
         -c:v libx264 -preset veryfast -threads 2 -crf 27 -pix_fmt yuv420p -c:a aac -b:a 80k \
         -movflags +faststart "$video"
-    capture_progressive_workers "$reports/progressive-work-before-baseline.json"
-    browser_on_rollout "$previous" progressive-baseline --video "$video"
+    browser_on_rollout "$previous" progressive-prepare-batch --video "$video"
+    progressive_case "$previous" progressive-baseline batch "$video" "$reports/browser-progressive-prepare-batch.json"
     gcloud auth print-access-token --quiet |
         python -m scripts.int_progressive_network --report "$reports/progressive-network-before-promotion.json"
     : > "$DELIVERY_DIR/focused-promoting"
@@ -776,10 +813,15 @@ progressive_acceptance() {
     capture_rollout after
     capture_migrator_profile "$reports/progressive-active-migrator.json" "$reports/after-rollout.json"
     [[ "$(worker_reuse_seconds)" == 12 ]]
-    capture_progressive_workers "$reports/progressive-work-before-candidate.json"
-    browser_acceptance progressive --video "$video"
+    local active="$reports/after-rollout.json"
+    browser_acceptance progressive-prepare --video "$video"
+    progressive_case "$active" progressive progressive "$video" "$reports/browser-progressive-prepare.json"
     jq -e --arg commit "$GITHUB_SHA" '.commit == $commit and .status == "passed"' \
         "$reports/browser-progressive.json" >/dev/null
+    browser_acceptance progressive-prepare-fault --video "$video"
+    progressive_case "$active" progressive-fault fault "$video" "$reports/browser-progressive-prepare-fault.json"
+    jq -e --arg commit "$GITHUB_SHA" '.commit == $commit and .status == "passed"' \
+        "$reports/browser-progressive-fault.json" >/dev/null
     jq -e '.worker_configuration.cpu == "4" and .worker_configuration.memory == "4Gi" and
            .worker_configuration.task_count == 1 and .worker_configuration.timeout_seconds == 1200 and
            .editorial.daily_limit == 100 and .editorial.api_daily_limit == 100' "$reports/after-rollout.json" >/dev/null

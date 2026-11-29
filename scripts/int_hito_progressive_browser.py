@@ -14,13 +14,17 @@ from scripts import int_hito_b_deletion_browser as deletion
 from scripts.int_hito_b_browser_ui import submit_quick_caption_correction
 
 
-CHECKPOINT = "clipforge-int-progressive-owners-v1"
+CHECKPOINT = "clipforge-int-progressive-owners-v2"
 SHA = re.compile(r"[0-9a-f]{64}")
+MD5 = re.compile(r"[0-9a-f]{32}")
 CLIP = re.compile(r"clip_[0-9]{2}\.mp4")
 ACTIVE = {"validating", "transcribing", "rendering"}
 TIMEOUT = 540
 FIXTURE_NAME = "progressive.mp4"
 EDIT = "Frase corregida en la revisión de publicación progresiva."
+PREPARED_UPLOAD_LABELS = {"batch", "progressive", "fault"}
+HELD = "Carga preparada para la comprobación de publicación progresiva."
+FAULT_CLIP = "clip_02.mp4"
 
 
 def save_state(path, state):
@@ -37,16 +41,23 @@ def save_state(path, state):
 def load_state(path):
     state = json.loads(portal.shared_http.read_private(path))
     portal.require(state["schema"] == CHECKPOINT and SHA.fullmatch(state["fixture_sha256"])
+                   and MD5.fullmatch(state["fixture_md5"])
                    and type(state["fixture_bytes"]) is int and state["fixture_bytes"] > 0
                    and portal.COMMIT.fullmatch(state["baseline_commit"]) and len(state["actors"]) == 3,
                    "progressive_checkpoint")
     owners, names, jobs = set(), set(), set()
     for actor in state["actors"]:
         account = portal.shared_http.validate_admin(actor["account"])
-        user, owner, projects = account["username"], actor["owner_id"], actor["projects"]
+        user, owner, projects, uploads = account["username"], actor["owner_id"], actor["projects"], actor["uploads"]
         portal.require(portal.ACCOUNT.fullmatch(user) and user not in names and isinstance(projects, dict)
-                       and set(projects) <= {"batch", "progressive", "parallel"}
+                       and set(projects) <= PREPARED_UPLOAD_LABELS | {"parallel"}
+                       and isinstance(uploads, dict) and set(uploads) <= PREPARED_UPLOAD_LABELS & projects.keys()
                        and set(actor["retired"]) <= set(projects.values()), "progressive_checkpoint_actor")
+        for timing in uploads.values():
+            portal.require(set(timing) == {"upload_started_epoch", "storage_upload_completed_epoch"}
+                           and all(type(value) in {int, float} and math.isfinite(value) for value in timing.values())
+                           and 0 < timing["upload_started_epoch"] <= timing["storage_upload_completed_epoch"],
+                           "progressive_checkpoint_upload_timing")
         names.add(user)
         if owner is None:
             portal.require(not projects, "progressive_checkpoint_owner_missing")
@@ -89,10 +100,11 @@ def owned(page, actor, commit):
                    and user["is_admin"] is False, "progressive_normal_owner")
 
 
-def upload(page, args, state, actor, label):
-    """Capture ordinary browser events without holding activation or changing the polling rate."""
+def upload_reserved(page, args, state, actor, label):
+    """Upload normally and stop this browser's request just before activation."""
     timestamps = {}
-    failed = []
+    held, failed = [], []
+    start_route = re.compile(re.escape(portal.PUBLIC) + r"/beta/uploads/([a-f0-9]{32})/start$")
 
     def response(item):
         if portal.origin(item.url) == portal.STORAGE and item.request.method == "PUT":
@@ -105,35 +117,78 @@ def upload(page, args, state, actor, label):
                 remember_job(args, state, actor, label, payload["id"])
             except Exception:
                 failed.append("progressive_reservation_checkpoint")
-        elif (label in actor["projects"] and item.request.method == "POST" and item.status == 202
-              and item.url == portal.PUBLIC + f"/beta/uploads/{actor['projects'][label]}/start"):
-            timestamps.setdefault("activation_response_epoch", time())
 
+    def hold_start(route):
+        match = start_route.fullmatch(route.request.url)
+        if route.request.method != "POST" or not match:
+            route.abort()
+            return
+        held.append(match.group(1))
+        route.fulfill(status=409, json={"detail": HELD})
+
+    page.route(start_route, hold_start)
     page.on("response", response)
     try:
         page.locator("#upload-video").set_input_files(str(args.video))
         portal.require(page.locator("#upload-burn-subtitles").is_checked(), "progressive_default_subtitles")
-        page.evaluate("""() => {
-            const status = document.querySelector('#job-status');
-            const observer = new MutationObserver(() => {
-                if (!new URL(location.href).searchParams.has('job')
-                    || !/^(Completado|Procesamiento finalizado|Fallido)/.test(status.textContent)) return;
-                window.progressiveTerminalSeen = Date.now() / 1000;
-                observer.disconnect();
-            });
-            observer.observe(status, {childList: true});
-        }""")
         timestamps["upload_started_epoch"] = time()
         page.locator("#upload-submit").click()
-        page.wait_for_function("""() => document.querySelector('#upload-status').textContent.includes('Video guardado')
-            || !document.querySelector('#upload-submit').disabled""", timeout=360_000)
-        portal.require(not failed and label in actor["projects"] and "activation_response_epoch" in timestamps
-                       and "storage_upload_completed_epoch" in timestamps, "progressive_browser_upload_receipts")
+        page.get_by_text(HELD, exact=True).wait_for(timeout=360_000)
+        portal.require(not failed and label in actor["projects"] and "storage_upload_completed_epoch" in timestamps,
+                       "progressive_browser_upload_receipts")
         job = actor["projects"][label]
-        page.wait_for_function("id => new URL(location.href).searchParams.get('job') === id", arg=job)
+        item = capacity.facts(page, f"/jobs/{job}")
+        portal.require(held == [job] and item["id"] == job and item["status"] == "awaiting_upload"
+                       and item["source_filename"] == FIXTURE_NAME and item["source_bytes"] == state["fixture_bytes"]
+                       and not item["clips"] and not item.get("clip_progress"), "progressive_exact_upload_waiting_for_fixture")
+        actor["uploads"][label] = timestamps
+        save_state(args.state, state)
         return job, timestamps
     finally:
         page.remove_listener("response", response)
+        page.unroute(start_route, hold_start)
+
+
+def observe_terminal(page):
+    page.evaluate("""() => {
+        const status = document.querySelector('#job-status');
+        const observer = new MutationObserver(() => {
+            if (!new URL(location.href).searchParams.has('job')
+                || !/^(Completado|Procesamiento finalizado|Fallido)/.test(status.textContent)) return;
+            window.progressiveTerminalSeen = Date.now() / 1000;
+            observer.disconnect();
+        });
+        window.progressiveTerminalSeen = null;
+        observer.observe(status, {childList: true});
+    }""")
+
+
+def open_prepared_job(page, args, actor, label):
+    job, timestamps = actor["projects"][label], actor["uploads"][label]
+    project = page.locator(f'#project-list a[href="/?job={job}"]')
+    project.click()
+    page.locator("#start-existing").wait_for(state="visible")
+    portal.require(capacity.facts(page, f"/jobs/{job}")["status"] == "awaiting_upload",
+                   "progressive_fixture_started_before_browser_observer")
+    observe_terminal(page)
+    ready = portal.shared_http.private_file(args.state.parent / (args.mode + "-ready.json"), must_exist=False)
+    with TemporaryDirectory(prefix="progressive-browser-ready-", dir=ready.parent) as directory:
+        prepared = Path(directory) / ready.name
+        portal.shared_http.write_new(prepared, {"job_id": job, "owner_id": actor["owner_id"]})
+        prepared.replace(ready)
+    # The portal does not refresh awaiting_upload automatically. Wait for the
+    # independently launched fixture to claim it, then refresh once in the UI.
+    deadline = monotonic() + TIMEOUT
+    while True:
+        item = capacity.facts(page, f"/jobs/{job}")
+        if item["status"] != "awaiting_upload":
+            break
+        portal.require(monotonic() < deadline, "progressive_prepared_fixture_never_started")
+        page.wait_for_timeout(1000)
+    portal.require(item["id"] == job, "progressive_prepared_job_identity")
+    loaded = {**timestamps, "fixture_activation_seen_epoch": time()}
+    project.click()
+    return job, loaded
 
 
 def terminal(page, job, *, progressive):
@@ -205,6 +260,7 @@ def verified_project(job):
     timing = receipt["timestamps"]
     activation, claim, stage = timing["activated_epoch"], timing["claim_epoch"], receipt["stage_seconds"]
     portal.require(activation <= claim and {"transcription", "render", "publish"} <= stage.keys()
+                   and "model_load" not in stage
                    and all(type(value) in {int, float} and math.isfinite(value) and value >= 0
                            for value in stage.values()), "progressive_worker_stage_receipts")
     ranges = [{key: clip[key] for key in ("file", "start", "end")} for clip in job["clips"]]
@@ -220,10 +276,15 @@ def verified_project(job):
 def observed_case(job, first, timestamps, terminal_epoch):
     case = verified_project(job)
     upload = timestamps["storage_upload_completed_epoch"]
+    timing_receipt = case["processing_receipt"]["timestamps"]
+    activated, claim = timing_receipt["activated_epoch"], timing_receipt["claim_epoch"]
     timing = {**timestamps, "terminal_seen_epoch": terminal_epoch,
+              "upload_to_fixture_enqueue_seconds": round(activated - upload, 3),
               "upload_to_first_seen_seconds": round(first["seen_epoch"] - upload, 3),
               "upload_to_first_playing_seconds": round(first["playing_epoch"] - upload, 3),
-              "upload_to_terminal_seen_seconds": round(terminal_epoch - upload, 3)}
+              "upload_to_terminal_seen_seconds": round(terminal_epoch - upload, 3),
+              "claim_to_first_playing_seconds": round(first["playing_epoch"] - claim, 3),
+              "claim_to_terminal_seen_seconds": round(terminal_epoch - claim, 3)}
     if progress := case["progress"]:
         portal.require(progress["transcript_ready_at"] <= progress["plan_ready_at"] <= progress["first_available_at"]
                        <= progress["last_available_at"] <= progress["finished_at"], "progressive_media_event_order")
@@ -232,12 +293,18 @@ def observed_case(job, first, timestamps, terminal_epoch):
     return {**case, "first": first, "portal_timing": timing}
 
 
-def baseline(browser, args, admin, report):
-    report["step"] = "progressive_batch_baseline"
+def validate_fixture(state, source):
+    portal.require((state["fixture_sha256"], state["fixture_md5"], state["fixture_bytes"])
+                   == (source["sha256"], source["storage_md5"], source["bytes"]),
+                   "progressive_exact_fixed_fixture")
+
+
+def prepare_batch(browser, args, admin, report):
+    report["step"] = "progressive_create_synthetic_owners"
     source = fixture(args.video)
     state = {"schema": CHECKPOINT, "baseline_commit": args.commit, "fixture_sha256": source["sha256"],
-             "fixture_bytes": source["bytes"],
-             "actors": [{"account": account, "owner_id": None, "projects": {}, "retired": []}
+             "fixture_md5": source["storage_md5"], "fixture_bytes": source["bytes"],
+             "actors": [{"account": account, "owner_id": None, "projects": {}, "uploads": {}, "retired": []}
                         for account in capacity.new_accounts()]}
     save_state(args.state, state)
     with portal.browser_page(browser) as admin_page:
@@ -247,11 +314,43 @@ def baseline(browser, args, admin, report):
             actor["owner_id"] = portal.create_account(admin_page, actor["account"])["id"]
             save_state(args.state, state)
         portal.logout(admin_page)
+    prepare_upload(browser, args, state, source, report, "batch")
+
+
+def prepare_upload(browser, args, state, source, report, label):
+    report["step"] = f"progressive_reserve_{label}_without_activation"
+    validate_fixture(state, source)
+    portal.require(all(actor["owner_id"] for actor in state["actors"]), "progressive_three_checkpointed_owners")
     actor = state["actors"][0]
     with portal.browser_page(browser, storage=True) as page:
         owned(page, actor, args.commit)
-        report["step"] = "progressive_batch_upload"
-        job, timestamps = upload(page, args, state, actor, "batch")
+        job, timestamps = upload_reserved(page, args, state, actor, label)
+        portal.logout(page)
+    report.update(fixture=source, upload_timing=timestamps,
+                  subject={"owner_id": actor["owner_id"], "job_id": job, "source_sha256": source["sha256"],
+                           "source_md5": source["storage_md5"], "source_bytes": source["bytes"]},
+                  synthetic_owners=[item["owner_id"] for item in state["actors"]], synthetic_projects=[job])
+    portal.check(report, "progressive_exact_source_uploaded_without_automatic_activation")
+
+
+def prepare(browser, args, admin, report):
+    prepare_upload(browser, args, load_state(args.state), fixture(args.video), report, "progressive")
+
+
+def prepare_fault(browser, args, admin, report):
+    prepare_upload(browser, args, load_state(args.state), fixture(args.video), report, "fault")
+
+
+def baseline(browser, args, admin, report):
+    report["step"] = "progressive_batch_baseline"
+    state, source = load_state(args.state), fixture(args.video)
+    validate_fixture(state, source)
+    portal.require(args.commit == state["baseline_commit"], "progressive_baseline_commit")
+    actor = state["actors"][0]
+    with portal.browser_page(browser) as page:
+        owned(page, actor, args.commit)
+        report["step"] = "progressive_observe_prepared_batch"
+        job, timestamps = open_prepared_job(page, args, actor, "batch")
         report["observed"] = {"job_id": job, "upload_and_activation": timestamps}
         report["step"] = "progressive_batch_first_portal_clip"
         first, card, mp4 = first_card(page, progressive=False)
@@ -295,9 +394,9 @@ def verify_zip(download, target, first, source, *, partial):
     return {**snapshot, "source_generation": generation, "transcript_sha256": transcript}
 
 
-def observe_progressive(page, args, state, actor, source, report):
-    report["step"] = "progressive_upload"
-    job, timestamps = upload(page, args, state, actor, "progressive")
+def observe_progressive(page, args, actor, source, report):
+    report["step"] = "progressive_observe_prepared_candidate"
+    job, timestamps = open_prepared_job(page, args, actor, "progressive")
     observations = report["observed"] = {"job_id": job, "upload_and_activation": timestamps}
     report["step"] = "progressive_first_portal_play_and_download"
     first, card, mp4 = first_card(page, progressive=True)
@@ -391,10 +490,13 @@ def compare_batch(baseline_receipt, case, report):
     progress = case["progress"]
     report["performance_comparison"] = {
         "baseline_commit": baseline_receipt["commit"],
-        "load_to_first_playable_seconds": {"batch": old["upload_to_first_playing_seconds"],
-                                          "progressive": new["upload_to_first_playing_seconds"]},
-        "load_to_all_seen_seconds": {"batch": old["upload_to_terminal_seen_seconds"],
-                                     "progressive": new["upload_to_terminal_seen_seconds"]},
+        "scope": "fixed_transcript_render_publication_and_portal",
+        "upload_to_fixture_enqueue_seconds": {"batch": old["upload_to_fixture_enqueue_seconds"],
+                                              "progressive": new["upload_to_fixture_enqueue_seconds"]},
+        "claim_to_first_playable_seconds": {"batch": old["claim_to_first_playing_seconds"],
+                                          "progressive": new["claim_to_first_playing_seconds"]},
+        "claim_to_all_seen_seconds": {"batch": old["claim_to_terminal_seen_seconds"],
+                                     "progressive": new["claim_to_terminal_seen_seconds"]},
         "claim_to_first_confirmed_seconds": {
             "batch": None,
             "progressive": round(progress["first_available_at"] - progressive_worker["claim_epoch"], 3),
@@ -483,6 +585,7 @@ def acceptance(browser, args, admin, report):
     report["step"] = "progressive_comparable_creator"
     state = load_state(args.state)
     source = fixture(args.video)
+    validate_fixture(state, source)
     actor = state["actors"][0]
     baseline_receipt = json.loads(portal.shared_http.read_private(args.report.parent / "browser-progressive-baseline.json"))
     portal.require(baseline_receipt["phase"] == "progressive-baseline" and baseline_receipt["status"] == "passed"
@@ -490,10 +593,10 @@ def acceptance(browser, args, admin, report):
                    and baseline_receipt["fixture"] == source and state["fixture_sha256"] == source["sha256"]
                    and baseline_receipt["case"]["id"] == actor["projects"]["batch"],
                    "progressive_successful_baseline_same_fixture_and_owner")
-    with portal.browser_page(browser, storage=True) as page:
+    with portal.browser_page(browser) as page:
         owned(page, actor, args.commit)
         try:
-            case = observe_progressive(page, args, state, actor, source, report)
+            case = observe_progressive(page, args, actor, source, report)
         except Exception:
             report["unfinished_portal"] = unfinished_portal(page)
             raise
@@ -505,6 +608,114 @@ def acceptance(browser, args, admin, report):
     report["synthetic_owners"] = [actor["owner_id"] for actor in state["actors"]]
     report["synthetic_projects"] = [job for actor in state["actors"] for job in actor["projects"].values()]
     report["openai_provider_calls"] = 0
+
+
+def clip_bytes(page, job, slot, directory):
+    filename = slot["id"]
+    portal.require(slot["status"] == "available" and CLIP.fullmatch(filename),
+                   "progressive_recovery_only_reads_available_clips")
+    card = page.locator(f'#clip-list [data-clip-file="{filename}"]')
+    state = portal.read_caption(page, job, filename)
+    hashes = {}
+    for extension, name in (("mp4", re.compile(r" en MP4")), ("srt", "Descargar SRT"), ("vtt", "Descargar WebVTT")):
+        target = directory / filename.replace(".mp4", "." + extension)
+        portal.save_download(page, card.get_by_role("link", name=name), target)
+        hashes[extension] = portal.digest_of(target)
+    return {"published_epoch": slot["available_at"], "revision": state["revision"],
+            "output_id": state["output"]["id"], "sha256": hashes}
+
+
+def partial_project(page, job):
+    page.wait_for_function("""() => /^Procesamiento finalizado/
+        .test(document.querySelector('#job-status').textContent)""", timeout=TIMEOUT * 1000)
+    item = capacity.facts(page, f"/jobs/{job}")
+    progress = item["clip_progress"]
+    failed = [slot for slot in progress["items"] if slot["status"] == "failed"]
+    available = [slot for slot in progress["items"] if slot["status"] == "available"]
+    portal.require(item["status"] == "completed" and item["retryable"] is True
+                   and progress["outcome"] == "partial" and progress["retryable"] is True
+                   and progress["pending"] == 0 and progress["failed"] == len(failed) == 1
+                   and len(available) == progress["available"] == progress["total"] - 1 >= 2
+                   and failed[0]["id"] == FAULT_CLIP and failed[0]["error_code"] == "CLIP_UPLOAD_FAILED",
+                   "progressive_single_controlled_intermediate_upload_failure")
+    for route in ("", "/captions", "/subtitles/srt", "/subtitles/vtt"):
+        portal.require(portal.browser_get(page, f"/jobs/{job}/clips/{FAULT_CLIP}" + route)["status"] == 404,
+                       "progressive_failed_clip_exposes_no_partial_files")
+    card = page.locator(f'#clip-list [data-clip-file="{FAULT_CLIP}"]')
+    portal.require(card.get_attribute("data-clip-status") == "failed" and card.locator("video").count() == 0,
+                   "progressive_failed_clip_visible_without_player")
+    return item, available
+
+
+def wait_fixture_done(page, args):
+    done = args.state.parent / "progressive-fault-fixture-done"
+    deadline = monotonic() + TIMEOUT
+    while not done.is_file():
+        portal.require(monotonic() < deadline, "progressive_failure_fixture_receipt_not_ready")
+        page.wait_for_timeout(1000)
+    portal.require(not done.is_symlink(), "progressive_failure_fixture_receipt_unsafe")
+
+
+def observe_recovery(page, args, actor, report):
+    report["step"] = "progressive_observe_controlled_partial_upload_failure"
+    job, timestamps = open_prepared_job(page, args, actor, "fault")
+    partial, available = partial_project(page, job)
+    progress = partial["clip_progress"]
+    portal.check(report, "progressive_controlled_intermediate_failure_keeps_siblings_available")
+    page.screenshot(path=args.report.parent / "progressive-fault-partial.png")
+    with TemporaryDirectory(prefix="clipforge-progressive-recovery-") as scratch:
+        directory = Path(scratch)
+        preserved = {slot["id"]: clip_bytes(page, job, slot, directory) for slot in available}
+        report["fault_recovery"] = {"job_id": job, "upload": timestamps, "failed_clip": FAULT_CLIP,
+                                    "before": progress, "original_available": preserved}
+        wait_fixture_done(page, args)
+        report["step"] = "progressive_retry_partial_from_creator_portal"
+        button = page.get_by_role("button", name="Recuperar clips pendientes", exact=True)
+        observe_terminal(page)
+        path = f"/beta/jobs/{job}/retry"
+        retry = portal.click_response(page, button, path, "POST", 202).json()
+        portal.require(retry["id"] == job and retry["retry_count"] == partial["retry_count"] + 1,
+                       "progressive_retry_keeps_the_same_project")
+        page.locator(f'#clip-list [data-clip-file="{FAULT_CLIP}"][data-clip-status="available"] video').wait_for(
+            timeout=TIMEOUT * 1000
+        )
+        final, ended = terminal(page, job, progressive=True)
+        after = final["clip_progress"]
+        timing = final["processing_receipt"]
+        original_attempt = partial["processing_receipt"]
+        portal.require(after["total"] == progress["total"] == after["available"] and not (after["pending"] or after["failed"])
+                       and after["finished_at"] >= progress["finished_at"]
+                       and all(after[key] == progress[key] for key in ("transcript_sha256", "transcript_ready_at", "plan_ready_at"))
+                       and timing["task_id"] == original_attempt["task_id"] and timing["fence"] > original_attempt["fence"]
+                       and not {"transcription", "model_load"} & timing["stage_seconds"].keys(),
+                       "progressive_retry_reuses_the_same_plan_without_transcription")
+        final_bytes = {slot["id"]: clip_bytes(page, job, slot, directory) for slot in after["items"]}
+        portal.require(all(final_bytes[filename] == saved for filename, saved in preserved.items())
+                       and final_bytes[FAULT_CLIP]["published_epoch"] > progress["finished_at"],
+                       "progressive_recovery_does_not_republish_existing_revisions")
+        replay = portal.browser_post(page, path, {})
+        replay_state = capacity.facts(page, f"/jobs/{job}")
+        portal.require(replay["status"] == 202 and replay["id"] == job
+                       and replay_state["retry_count"] == final["retry_count"]
+                       and replay_state["clip_progress"] == after and replay_state["processing_receipt"] == timing,
+                       "progressive_completed_recovery_retry_is_idempotent")
+        report["fault_recovery"].update(after=after, after_first_retry_files=final_bytes,
+                                        initial_attempt=original_attempt, retry_attempt=timing, terminal_seen_epoch=ended)
+    page.screenshot(path=args.report.parent / "progressive-fault-recovered.png")
+    portal.check(report, "progressive_partial_retry_preserves_files_and_reuses_plan_without_transcription")
+
+
+def fault(browser, args, admin, report):
+    state = load_state(args.state)
+    actor = state["actors"][0]
+    with portal.browser_page(browser) as page:
+        owned(page, actor, args.commit)
+        try:
+            observe_recovery(page, args, actor, report)
+        except Exception:
+            report["unfinished_portal"] = unfinished_portal(page)
+            raise
+        portal.logout(page)
 
 
 def cleanup(browser, args, admin, report):
