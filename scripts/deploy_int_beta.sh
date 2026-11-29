@@ -37,10 +37,13 @@ tf() { terraform -chdir=infra/gcp/int-beta "$@"; }
 run() { gcloud run "$@" --project "$project" --region "$region" --quiet; }
 
 apply_beta() {
-    local public_enabled="$1" nonce="$2" name="$3" plan
+    local public_enabled="$1" nonce="$2" name="$3" plan reuse=0
     plan="$DELIVERY_DIR/$name.tfplan"
+    if [[ -f "$reports/previous-live.json" ]]; then
+        reuse="$(jq -er '.worker_reuse_seconds // 0 | select(. == 0 or . == 12)' "$reports/previous-live.json")"
+    fi
     tf plan -input=false -lock-timeout=300s -no-color -out "$plan" \
-        -var "serve_public=$public_enabled" -var "acceptance_nonce=$nonce" || return
+        -var "serve_public=$public_enabled" -var "acceptance_nonce=$nonce" -var "worker_reuse_seconds=$reuse" || return
     tf show -json "$plan" | python -m scripts.int_hito_b_delivery plan "$reports/$name-plan.json" || return
     tf apply -input=false -lock-timeout=300s -no-color "$plan"
 }
@@ -153,7 +156,9 @@ capture_previous() {
     recovery_worker="$(jq -ec '.spec.template.spec.template.spec.containers[0] | {
         worker_source: ([.env[] | select(.name == "CLIPFORGE_REVISION")][0].value | select(test("^[a-f0-9]{40}$"))),
         worker_cpu: (.resources.limits.cpu | select(. == "2" or . == "4")),
-        worker_memory: (.resources.limits.memory | select(. == "4Gi"))
+        worker_memory: (.resources.limits.memory | select(. == "4Gi")),
+        worker_reuse_seconds: (([.env[]? | select(.name == "CLIPFORGE_INT_WORKER_REUSE_SECONDS")][0].value // "0")
+          | tonumber | select(. == 0 or . == 12))
     }' <<< "$worker_spec")"
     migrator_image="$(run jobs describe "$migrator" --format='value(spec.template.spec.template.spec.containers[0].image)')"
     migrator_source="$(run jobs describe "$migrator" --format='json(spec.template.spec.template.spec.containers)' |
@@ -174,7 +179,7 @@ capture_previous() {
 restore_previous() {
     local previous="$reports/previous-live.json" version front previous_api worker provider model key_version timeout daily_limit migrator_image
     local keep_public="${1:-false}"
-    local worker_source worker_cpu worker_memory migrator_source
+    local worker_source worker_cpu worker_memory migrator_source reuse
     local -a editorial_options
     version="$(jq -er '.commit' "$previous")" || return
     front="$(jq -er '.frontend_revision' "$previous")" || return
@@ -183,6 +188,7 @@ restore_previous() {
     worker_source="$(jq -er '.worker_source' "$previous")" || return
     worker_cpu="$(jq -er '.worker_cpu' "$previous")" || return
     worker_memory="$(jq -er '.worker_memory' "$previous")" || return
+    reuse="$(jq -er '.worker_reuse_seconds // 0 | select(. == 0 or . == 12)' "$previous")" || return
     migrator_image="$(jq -er '.migrator_image' "$previous")" || return
     migrator_source="$(jq -er '.migrator_source' "$previous")" || return
     provider="$(jq -er '.editorial.provider' "$previous")" || return
@@ -206,6 +212,7 @@ restore_previous() {
         run services update "$frontend" --invoker-iam-check || return
     fi
     run jobs update clipforge-int-worker --image "$worker" --cpu "$worker_cpu" --memory "$worker_memory" "${editorial_options[@]}" || return
+    set_worker_reuse "$reuse" || return
     run services update-traffic "$api" --to-revisions "$previous_api=100" || return
     run services update-traffic "$frontend" --to-revisions "$front=100" || return
     run jobs update "$migrator" --image "$migrator_image" --update-env-vars "CLIPFORGE_REVISION=$migrator_source" || return
@@ -646,6 +653,85 @@ worker_reuse_seconds() {
                  | select(.name == "CLIPFORGE_INT_WORKER_REUSE_SECONDS")][0].value // "0"'
 }
 
+set_worker_reuse() {
+    local wanted="$1" active
+    active="$(worker_reuse_seconds)" || return
+    if [[ "$active" == "$wanted" ]]; then
+        return
+    fi
+    case "$wanted" in
+        0) run jobs update clipforge-int-worker --remove-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS || return ;;
+        12) run jobs update clipforge-int-worker --update-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS=12 || return ;;
+        *) return 2 ;;
+    esac
+    [[ "$(worker_reuse_seconds)" == "$wanted" ]]
+}
+
+c05_worker_evidence() {
+    local access
+    access="$(timeout 20s gcloud auth print-access-token --quiet 2>"$DELIVERY_DIR/c05-worker-metadata-auth.err")" || access=""
+    printf '%s\n' "$access" | python -m scripts.int_hito_e04_worker "$@" --access-token-stdin --commit "$GITHUB_SHA"
+}
+
+c05_formats_acceptance() {
+    local previous="$reports/previous-live.json" state="$DELIVERY_DIR/browser-private.json"
+    local audio="$DELIVERY_DIR/chapter.mp3" video="$DELIVERY_DIR/pauses.mp4" vertical="$DELIVERY_DIR/vertical/pauses.mp4"
+    local reference=https://archive.org/download/donquijote_2507_librivox/donquijote_008_cervantes_64kb.mp3
+    local digest=8fa9d75f7a16b8be5f4b5c60f0b73438fd7abfe0408a12d4b3090f982eff1587
+    local horizontal_sha vertical_sha owner job source_sha pid row seed_failed=0
+    local -a seeds pids=()
+    verify_focused_baseline c05-formats "$INT_C05_FORMATS_ACCEPTANCE"
+    download_natural_fixture "$audio" "$reference" "$digest"
+    python -m app.pause_fixture "$audio" "$video"
+    mkdir "$DELIVERY_DIR/vertical"
+    ffmpeg -hide_banner -loglevel error -nostdin -i "$video" -vf 'transpose=clock' -c:v libx264 \
+        -preset ultrafast -threads 2 -crf 29 -pix_fmt yuv420p -c:a copy -map_metadata -1 "$vertical"
+    horizontal_sha="$(sha256sum "$video" | cut -d ' ' -f 1)"
+    vertical_sha="$(sha256sum "$vertical" | cut -d ' ' -f 1)"
+    browser_on_rollout "$previous" c05-formats-prepare --video "$video" --c05-vertical-video "$vertical"
+    local prepared="$reports/browser-c05-formats-prepare.json"
+    jq -e --arg h "$horizontal_sha" --arg v "$vertical_sha" --slurpfile state "$state" '
+        .status == "passed" and ([.subjects[].source_sha256] == [$h,$v,$h])
+        and ([.subjects[] | [.owner_id,.job_id]] == [$state[0].accounts[] | [.owner_id,.job_id]])
+        and all(.subjects[]; (.owner_id|test("^[a-f0-9]{32}$")) and (.job_id|test("^[a-f0-9]{32}$")))
+    ' "$prepared" >/dev/null
+    mapfile -t seeds < <(jq -er '.subjects[]|[.owner_id,.job_id,.source_sha256]|@tsv' "$prepared")
+    : > "$DELIVERY_DIR/focused-promoting"
+    run jobs update clipforge-int-worker --image "$TF_VAR_worker_image" --update-env-vars "CLIPFORGE_REVISION=$GITHUB_SHA"
+    for row in "${seeds[@]}"; do
+        IFS=$'\t' read -r owner job source_sha <<< "$row"
+        run jobs execute clipforge-int-worker --wait --tasks=1 --args="-m,app.cloud.pause_fixture,$owner,$job,$source_sha" &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || seed_failed=1
+    done
+    [[ "$seed_failed" == 0 ]]
+    apply_beta true "run-$GITHUB_RUN_ID-a$GITHUB_RUN_ATTEMPT" replacement
+    capture_rollout after
+    capture_migrator_profile "$reports/c05-formats-active-migrator.json" "$reports/after-rollout.json"
+    [[ "$(worker_reuse_seconds)" == 0 ]]
+    c05_worker_evidence inventory --report "$reports/c05-reuse-before-cold.json"
+    if browser_acceptance e04-worker-cold --video "$video"; then
+        set_worker_reuse 12
+        c05_worker_evidence inventory --report "$reports/c05-reuse-before-warm.json"
+        if ! browser_acceptance e04-worker-reuse --video "$video"; then
+            printf '%s\n' 'The scoped reuse browser comparison was incomplete.' >&2
+            set_worker_reuse 0
+        fi
+    fi
+    browser_acceptance c05-formats --video "$video" --c05-vertical-video "$vertical"
+    c05_worker_evidence collect --cold "$reports/browser-e04-worker-cold.json" \
+        --reuse "$reports/browser-e04-worker-reuse.json" --cold-inventory "$reports/c05-reuse-before-cold.json" \
+        --reuse-inventory "$reports/c05-reuse-before-warm.json" --historical-audit config/int-e04-worker-audit.json \
+        --report "$reports/c05-reuse-result.json"
+    # Keep the verified default until the measured pilot passes its separate release gate.
+    set_worker_reuse 0
+    capture_rollout after
+    jq --argjson reuse "$(worker_reuse_seconds)" '.worker_configuration += {reuse_seconds:$reuse}' \
+        "$reports/after-rollout.json" > "$reports/c05-formats-active-worker.json"
+}
+
 compare_worker_reuse() {
     local video="$1"
     [[ "$(worker_reuse_seconds)" == 0 ]]
@@ -724,7 +810,7 @@ caption_color_cleanup() {
 verify_focused_baseline() {
     local increment="$1" receipt="$2"
     case "$increment" in
-        c04|c05|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04) ;;
+        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04) ;;
         *) return 1 ;;
     esac
     [[ "$receipt" == "$reports/$increment-baseline.json" && -f "$receipt" && ! -L "$receipt" ]]
@@ -736,7 +822,7 @@ verify_focused_baseline() {
             commit, frontend_revision, api_revision, worker_image, migrator_image,
             editorial: (.editorial | del(.api_daily_limit))
         }) == ($live | {commit,frontend_revision,api_revision,worker_image,migrator_image,editorial}) and
-        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04") or
+        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats") or
            (($expected | {worker_source,worker_cpu,worker_memory}) == ($live | {worker_source,worker_cpu,worker_memory})
             and $live.migrator_source == $expected.commit)))
     ' "$receipt" > /dev/null
@@ -805,8 +891,22 @@ case "${1:-}" in
             -backend-config=bucket=clipforgebeta2-tfstate-int -backend-config=prefix=terraform/int-beta
         tf validate -no-color
         capture_previous
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}" ]]; then
-            if [[ -n "${INT_E04_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
+            if [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
+                verify_focused_baseline c05-formats "$INT_C05_FORMATS_ACCEPTANCE"
+                [[ "$(worker_reuse_seconds)" == 0 ]]
+                capture_prior_worker "$reports/c05-formats-prior-worker.json"
+                capture_migrator_profile "$reports/c05-formats-prior-migrator.json" "$reports/previous-live.json"
+                jq -e --slurpfile base "$INT_C05_FORMATS_ACCEPTANCE" '
+                    ({cpu,memory,task_count,parallelism,timeout_seconds,max_retries}
+                    == ($base[0].worker_configuration | {cpu,memory,task_count,parallelism,timeout_seconds,max_retries}))
+                    and .generation >= $base[0].worker_configuration.generation
+                ' "$reports/c05-formats-prior-worker.json" >/dev/null
+                jq -e --slurpfile base "$INT_C05_FORMATS_ACCEPTANCE" '
+                    (del(.generation) == ($base[0].migrator_configuration | del(.generation)))
+                    and .generation >= $base[0].migrator_configuration.generation
+                ' "$reports/c05-formats-prior-migrator.json" >/dev/null
+            elif [[ -n "${INT_E04_ACCEPTANCE:-}" ]]; then
                 verify_focused_baseline e04 "$INT_E04_ACCEPTANCE"
                 [[ "$(worker_reuse_seconds)" == 0 ]]
                 capture_prior_worker "$reports/e04-prior-worker.json"
@@ -869,7 +969,7 @@ case "${1:-}" in
         fi
         ;;
     migrate)
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
             if ! run_migration; then
                 restore_migrator_pin
                 exit 1
@@ -927,6 +1027,8 @@ case "${1:-}" in
             pause_and_audio_acceptance e03 "$INT_E03_ACCEPTANCE"
         elif [[ -n "${INT_E04_ACCEPTANCE:-}" ]]; then
             pause_and_audio_acceptance e04 "$INT_E04_ACCEPTANCE"
+        elif [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
+            c05_formats_acceptance
         elif [[ -n "${INT_DELETION_REPLAY_REPORT:-}" ]]; then
             [[ "$INT_DELETION_REPLAY_REPORT" == "$reports/deletion-replay.json" && ! -L "$INT_DELETION_REPLAY_REPORT" ]]
             jq -e '.schema == "clipforge-int-hito-b-delete-evidence-1" and .status == "passed"
@@ -959,7 +1061,7 @@ case "${1:-}" in
         if [[ -n "${INT_E04_ACCEPTANCE:-}" && -f "$DELIVERY_DIR/focused-promoting" && "$(worker_reuse_seconds)" != 0 ]]; then
             run jobs update clipforge-int-worker --remove-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS
         fi
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
             restore_migrator_pin
         else
             restore_failed_delivery
@@ -996,6 +1098,10 @@ case "${1:-}" in
     e04-cleanup)
         [[ -n "${INT_E04_ACCEPTANCE:-}" ]]
         caption_color_cleanup e04-cleanup
+        ;;
+    c05-formats-cleanup)
+        [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]
+        caption_color_cleanup c05-formats-cleanup
         ;;
     *)
         exit 2

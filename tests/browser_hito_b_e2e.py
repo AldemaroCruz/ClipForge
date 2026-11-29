@@ -24,6 +24,7 @@ DRAFT = "d" * 32
 CAPTION = "f" * 32
 STYLE = "9" * 32
 LOGO = "7" * 32
+FORMAT_SOURCE = "5" * 32
 # A 4×2 transparent PNG with solid, translucent, and transparent columns.
 LOGO_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAFUlEQVR4nGP4qiv5H4obgJiBAV0AAA6HDtXs/EdoAAAAAElFTkSuQmCC"
@@ -71,7 +72,7 @@ class BrowserHitoBTest(unittest.TestCase):
                       "ai_configured": True, "analysis": None, "saved_analyses": {},
                       "selection_previews": [], "selection_posts": [], "draft": None,
                       "transcript_timeline": None, "transcript_prepare_posts": [], "transcript_draft_posts": [],
-                      "range_posts": [], "draft_updates": [], "approved": {},
+                      "range_posts": [], "draft_updates": [], "approved": {}, "format_posts": [], "format_fixture": None,
                       "caption": None, "project_caption": None, "caption_updates": [], "deletions": [],
                       "highlight_requests": [], "highlight_available": True,
                       "translation_sources": [], "translation_source_cues": [], "translation_runs": {},
@@ -402,9 +403,16 @@ class BrowserHitoBTest(unittest.TestCase):
             self.state["manual_retries"].append(path)
             self.state["manual"].update(status="queued", retryable=False)
             return self.state["manual"], 202
+        if path == f"/jobs/{JOB}/exports/{FORMAT_SOURCE}/format-draft" and method == "POST":
+            body = request.post_data_json
+            self.state["format_posts"].append(body)
+            fixture = self.state["format_fixture"]
+            self.assertEqual({"revision": fixture["format_origin"]["source"]["revision"]}, body)
+            return self.store_draft(**fixture["draft"], format_origin=fixture["format_origin"]), 201
         if path == f"/jobs/{JOB}/exports":
             manual = [self.state["manual"]] if self.state["manual"] else []
-            return {"exports": manual + list(self.state["approved"].values())}, 200
+            fixture = [self.state["format_fixture"]["source"]] if self.state["format_fixture"] else []
+            return {"exports": manual + fixture + list(self.state["approved"].values())}, 200
         if path == "/ai/config":
             if not self.state["ai_configured"]:
                 return {"configured": False, "reason": "IA pendiente de configurar."}, 200
@@ -2051,10 +2059,11 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual(["110", "40"], [box.get_attribute("data-x"), box.get_attribute("data-y")])
         r, g, b, _ = frame.evaluate(pixel)
         self.assertTrue(r < 40 and g > 224 and b > 224)
-        mode.select_option("blur")
+        mode.select_option("contain")
+        self.page.locator("#editorial-background").select_option("blur")
         expect(result).to_have_attribute("data-mode", "blur")
         expect(box).to_be_hidden()
-        mode.select_option("contain")
+        self.page.locator("#editorial-background").select_option("solid")
         expect(result).to_have_attribute("data-mode", "contain")
         self.assertEqual([0, 0, 0], frame.evaluate(
             "canvas => Array.from(canvas.getContext('2d').getImageData(135,1,1,1).data).slice(0,3)"))
@@ -2082,6 +2091,95 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(self.page.locator("#editorial-crop-zoom")).to_have_value("2.2")
         expect(result).to_be_hidden()
         self.assertEqual(reads, self.state["source_reads"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_format_draft_preserves_approved_source_and_previews_the_three_canvas_shapes(self):
+        text = "Una frase larga conserva su estilo.\nEste salto de línea se mantiene."
+        cues = [{"start": 0, "end": 1.2, "text": text}]
+        plan = {"kept": [{"source_start": 0, "source_end": .2, "output_start": 0, "output_end": .2},
+                         {"source_start": 1, "source_end": 2, "output_start": .2, "output_end": 1.2}]}
+        token = f"export:{FORMAT_SOURCE}:1"
+        origin = {"source": {"id": FORMAT_SOURCE, "revision": 1, "selection": token},
+                  "original": {"generation": "7"}, "timeline": {"kind": "pauses", "plan": plan}}
+        logo = {"id": LOGO, "revision": 1, "position": "top-right", "size": 18, "opacity": 80, "margin": 4}
+        highlight = {"status": "ready", "cues": [{**cues[0], "words": [
+            {"id": "w1", "start": 0, "end": .1, "offset_start": 0, "offset_end": 3, "text": "Una"},
+        ]}]}
+        source = {"title": "Audio aprobado", "start": 0, "end": 2, "cues": cues, "logo": logo,
+                  "options": {"burn_subtitles": True, "subtitle_position": "top", "subtitle_outline": 6,
+                              "subtitle_highlight_enabled": True},
+                  "word_highlight": highlight,
+                  "pause_origin": {"plan": plan, "source": {"revision": 1}},
+                  "audio_origin": {"edit_id": FORMAT_SOURCE, "source": {"id": "e" * 32, "revision": 1}}}
+        export = {**source, "id": FORMAT_SOURCE, "status": "completed", "archive_selection": token,
+                  "archive_files": ["mp4", "srt", "vtt"]}
+        self.state.update(status="completed", framing_source=FRAMING_WEBM, logo_versions={1: LOGO_PNG},
+                          format_fixture={"source": export, "draft": source, "format_origin": origin})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.locator("#editorial-heading").click()
+        previous = self.page.locator(f'#editorial-exports [data-export-id="{FORMAT_SOURCE}"]')
+        expect(previous).to_have_attribute("data-format", "9:16")
+        previous.get_by_role("button", name="Cambiar formato").click()
+        chooser = self.page.get_by_label("Formato de exportación")
+        expect(chooser).to_have_value("9:16")
+        expect(self.page.locator("#editorial-start")).to_be_disabled()
+        expect(self.page.locator("#editorial-end")).to_be_disabled()
+        self.assertTrue(self.page.locator("#editorial-cues textarea").evaluate("field => field.readOnly"))
+        expect(self.page.locator("#editorial-format-origin")).to_contain_text("Se conserva el audio aprobado.")
+        self.assertEqual([{"revision": 1}], self.state["format_posts"])
+
+        self.page.locator("#editorial-framing-preview").click()
+        result = self.page.locator("#editorial-framing-result")
+        frame = result.locator("canvas#editorial-framing-canvas")
+        overlay = result.locator(".caption-overlay")
+        expect(overlay).to_have_js_property("textContent", text)
+        expect(overlay.locator('[data-caption-word="w1"]')).to_have_attribute("data-active", "true")
+        reads = self.state["source_reads"]
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        for format_name, width, height in (("9:16", 1080, 1920), ("1:1", 1080, 1080), ("16:9", 1920, 1080)):
+            chooser.select_option(format_name)
+            expect(result).to_have_attribute("data-format", format_name)
+            expect(self.page.locator("#editorial-format-resolution")).to_have_text(f"{width} × {height} px")
+            self.assertEqual([width // 4, height // 4], frame.evaluate("canvas => [canvas.width, canvas.height]"))
+            displayed = frame.bounding_box()
+            self.assertAlmostEqual(width / height, displayed["width"] / displayed["height"], places=2)
+            self.assertLessEqual(displayed["x"] + displayed["width"], 390)
+        image = result.locator(".creator-logo-preview")
+        expect(image).to_be_visible()
+        expect(image).to_have_css("opacity", "0.8")
+        margin, top, stroke = result.locator(".framing-composition").evaluate("""frame => {
+            const box = frame.getBoundingClientRect();
+            const logo = frame.querySelector('img').getBoundingClientRect();
+            const caption = frame.querySelector('.caption-overlay');
+            return [(box.right - logo.right) / box.width,
+              (caption.getBoundingClientRect().top - box.top) / box.height,
+              parseFloat(getComputedStyle(caption).webkitTextStrokeWidth) / box.width];
+        }""")
+        self.assertAlmostEqual(43 / 1920, margin, places=3)
+        self.assertAlmostEqual(129 / 1080, top, places=3)
+        self.assertAlmostEqual(12 / 1920, stroke, places=3)
+        self.assertEqual(reads, self.state["source_reads"])
+        self.page.locator("#editorial-framing").select_option("crop")
+        self.set_framing_value("x", "100")
+        self.set_framing_value("zoom", "2")
+        expect(result.locator("#editorial-framing-box")).to_have_attribute("data-x", "64")
+        self.page.locator("#editorial-export").click()
+        generated = self.page.locator(f'#editorial-exports [data-export-id="{"2" * 32}"]')
+        expect(generated).to_have_attribute("data-format", "16:9")
+        expect(previous).to_have_attribute("data-format", "9:16")
+        self.assertEqual((origin, cues), (self.state["draft"]["format_origin"], self.state["draft"]["cues"]))
+        self.assertEqual([], self.state["range_posts"])
+        self.assertEqual([], self.state["highlight_requests"])
+        self.assertEqual([], self.state["transcript_prepare_posts"])
+        self.assertEqual([], self.state["selection_posts"])
+
+        self.page.reload()
+        self.page.locator("#editorial-heading").click()
+        expect(chooser).to_have_value("16:9")
+        expect(self.page.locator("#editorial-framing")).to_have_value("crop")
+        expect(self.page.locator("#editorial-crop-x")).to_have_value("100")
+        expect(self.page.locator("#editorial-crop-zoom")).to_have_value("2")
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
@@ -2405,8 +2503,12 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(first).to_have_class("transcript-selected")
         create.click()
         expect(self.page.locator("#transcript-status")).to_contain_text("Respuesta interrumpida.")
-        create.click()
         expect(self.page.locator("#editorial-draft-form")).to_be_visible()
+        expect(self.page.locator("#editorial-title")).to_be_enabled()
+        with self.page.expect_response(lambda response: response.request.method == "POST"
+                                       and response.url.endswith("/transcript-selection/drafts")) as recovered:
+            create.click()
+        self.assertEqual(201, recovered.value.status)
         accepted, replay = self.state["transcript_draft_posts"]
         self.assertEqual(accepted, replay)
         self.assertTrue(accepted[0])

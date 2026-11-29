@@ -33,7 +33,7 @@
 }
 .framing-result {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(38%, 10rem));
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(48%, var(--framing-preview-width, 10rem)));
   gap: 12px;
   align-items: start;
   margin-block: 12px;
@@ -46,6 +46,18 @@
   margin-bottom: 6px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .framing-result {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .framing-composition {
+    width: min(100%, var(--framing-preview-width, 10rem));
+    margin-inline: auto;
+  }
+}
+#editorial-format-resolution {
+  margin: 6px 0;
 }
 .framing-source {
   position: relative;
@@ -166,7 +178,7 @@
 .caption-highlight-colors {
   max-width: 28rem;
 }
-.caption-frame [data-caption-word][data-active="true"] {
+:is(.caption-frame, .framing-composition) [data-caption-word][data-active="true"] {
   color: var(--caption-highlight);
 }
 .caption-save-style {
@@ -209,11 +221,10 @@
   font-size: 1rem;
 }
 .caption-frame {
-  /* The export and its ASS script both use a 1080 × 1920 frame. */
   position: relative;
   container-type: inline-size;
-  width: min(100%, 11.25rem);
-  aspect-ratio: 9 / 16;
+  width: min(100%, var(--caption-preview-width, 11.25rem));
+  aspect-ratio: var(--caption-aspect, 9 / 16);
   margin-inline: auto;
   background: #09101e;
   border-radius: 8px;
@@ -225,10 +236,10 @@
   font-style: normal;
   font-weight: 700;
 }
-.caption-frame > span {
+:is(.caption-frame, .framing-composition) > span {
   position: absolute;
   z-index: 1;
-  inset-inline: calc(95 / 1080 * 100cqw);
+  inset-inline: var(--caption-inset, calc(95 / 1080 * 100cqw));
   bottom: var(--caption-margin);
   font-family: "ClipForge Caption", "DejaVu Sans", sans-serif;
   font-weight: 700;
@@ -236,13 +247,14 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
   text-wrap: balance;
+  text-align: center;
   paint-order: stroke fill;
 }
-.caption-frame[data-position="top"] > span {
+:is(.caption-frame, .framing-composition)[data-position="top"] > span {
   top: var(--caption-margin);
   bottom: auto;
 }
-.caption-frame[data-position="center"] > span {
+:is(.caption-frame, .framing-composition)[data-position="center"] > span {
   top: 50%;
   bottom: auto;
   transform: translateY(-50%);

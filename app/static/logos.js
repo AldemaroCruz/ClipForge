@@ -2,7 +2,7 @@
 
 window.ClipForgeLogos = (() => {
   const path = "/creator-logos";
-  const width = 1080;
+  const referenceWidth = 1080;
   const defaults = {position: "top-right", size: 18, opacity: 80, margin: 4};
   const settings = ["position", "size", "opacity", "margin"];
   const idPattern = /^[a-f0-9]{32}$/;
@@ -203,7 +203,7 @@ window.ClipForgeLogos = (() => {
       && (!identify(first) || settings.every(key => first[key] === second[key]));
   }
 
-  function show(frame, logo) {
+  function show(frame, logo, outputWidth = referenceWidth) {
     let state = previews.get(frame);
     if (!state) {
       const image = document.createElement("img");
@@ -218,6 +218,7 @@ window.ClipForgeLogos = (() => {
     }
     const {image} = state;
     state.logo = logo;
+    state.outputWidth = outputWidth;
     if (!identify(logo)) {
       image.hidden = true;
       image.removeAttribute("src");
@@ -230,12 +231,12 @@ window.ClipForgeLogos = (() => {
     } else if (image.complete) place(state);
   }
 
-  function place({image, logo}) {
+  function place({image, logo, outputWidth}) {
     if (!logo || !image.naturalWidth || !image.naturalHeight) return;
-    const longest = Math.round(width * logo.size / 100);
+    const longest = Math.round(referenceWidth * logo.size / 100);
     const scale = longest / Math.max(image.naturalWidth, image.naturalHeight);
-    const percent = pixels => `${pixels * 100 / width}cqw`;
-    const margin = percent(Math.round(width * logo.margin / 100));
+    const percent = pixels => `${pixels * 100 / outputWidth}cqw`;
+    const margin = percent(Math.round(referenceWidth * logo.margin / 100));
     Object.assign(image.style, {width: percent(Math.max(1, Math.round(image.naturalWidth * scale))),
       height: percent(Math.max(1, Math.round(image.naturalHeight * scale))),
       opacity: logo.opacity / 100, top: logo.position.startsWith("top-") ? margin : "auto",

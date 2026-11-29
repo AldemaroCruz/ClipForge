@@ -82,7 +82,7 @@ def _claim(connection, job_id=None, *, reuse=None):
             WHERE t.status='running' AND (t.lease_until IS NULL OR t.lease_until<=clock_timestamp())
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
             ORDER BY t.created_at,t.id LIMIT :limit FOR UPDATE OF t SKIP LOCKED
             """), {**profile, "limit": BETA_WORKER_CONCURRENCY if beta else 1}).mappings().all()
@@ -90,7 +90,7 @@ def _claim(connection, job_id=None, *, reuse=None):
             if row["kind"] == "delete":
                 project_deletion.release_expired(row, c)
                 continue
-            kind = "job" if row["kind"] == "process" else row["kind"]
+            kind = repo.task_document_kind(row["kind"])
             doc = repo.document(row["job_id"], kind, row["item_id"], c)
             item = doc["payload"]
             if kind == "selection":
@@ -111,6 +111,9 @@ def _claim(connection, job_id=None, *, reuse=None):
                 repo.alignment_failure(item, "WORKER_INTERRUPTED")
             else:
                 item.update(status="failed", error="Procesamiento interrumpido; el original se conserva. Crea una nueva variante para reintentar.", error_code="WORKER_INTERRUPTED")
+                if row["kind"] == repo.FORMAT_TASK:
+                    item["pilot"] = True
+                    item.pop("format_pending", None)
                 repo.public_beta_failure(item)
             repo.update_document(c, row["job_id"], kind, item)
             c.execute(text("UPDATE cloud_tasks SET status='failed',fence=fence+1,lease_until=NULL,updated_at=clock_timestamp() WHERE id=:i"), {"i": row["id"]})
@@ -120,7 +123,7 @@ def _claim(connection, job_id=None, *, reuse=None):
                     WHERE NOT (t.status='cancelled' AND p.deletion_started_at IS NOT NULL)
                       AND NOT (COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)
                       AND (t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                      'pause_analysis','pause_render','audio_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
+                                      'pause_analysis','pause_render','audio_render','format_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
                 FROM cloud_tasks t
                 JOIN auth_projects p ON p.id=t.job_id
                 LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
@@ -143,7 +146,7 @@ def _claim(connection, job_id=None, *, reuse=None):
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE t.status='queued' AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
               AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
               AND (NOT COALESCE(e.payload->'clip_captions'=CAST('true' AS jsonb),false) OR NOT EXISTS (
@@ -178,7 +181,7 @@ def cleanup_failed():
               AND (NOT :beta OR to_jsonb(p)->>'deletion_started_at' IS NULL)
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             ORDER BY t.created_at LIMIT 100
             """), {"beta": beta_enabled()}).mappings().all()
     for task in tasks:
@@ -356,7 +359,7 @@ def drain(max_tasks=None, recovery=None):
                         })
                     measurements = (WorkerMeasurements(scratch.name, task, execution)
                                     if beta and execution and task["kind"] in {
-                                        "process", "export", "alignment", "pause_analysis", "pause_render", "audio_render",
+                                        "process", "export", "alignment", "pause_analysis", "pause_render", "audio_render", repo.FORMAT_TASK,
                                     } else None)
                     status = "interrupted"
                     try:
@@ -518,7 +521,7 @@ def execute(task_id, fence):
             WHERE t.id=:i AND t.fence=:f AND t.status='running' AND t.lease_until>clock_timestamp()
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             """), {"i": task_id, "f": fence, "beta": beta_enabled()}).mappings().first()
         if task is None:
             raise RuntimeError("Task lease unavailable")
@@ -540,6 +543,10 @@ def execute(task_id, fence):
         return execute_task(task, workspace)
     if task["kind"] == "audio_render":
         from .audio_edits import execute_task
+        return execute_task(task, workspace)
+    if task["kind"] == repo.FORMAT_TASK and repo.document(
+            task["job_id"], "export", task["item_id"])["payload"].get("format_origin"):
+        from .format_edits import execute_task
         return execute_task(task, workspace)
     # Offline weights are compulsory for automatic cloud transcription.
     if not cfg.local_test and not os.getenv("CLIPFORGE_MODEL_LOCK"):

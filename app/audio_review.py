@@ -123,6 +123,44 @@ def _video_packets(path: Path, report: Path) -> list[dict]:
     return packets
 
 
+def _audio_packets(path: Path, report: Path) -> list[dict]:
+    probe = _probe(
+        path, report, "-select_streams", "a:0", "-show_packets", "-show_data_hash", "sha256",
+        "-show_entries", "packet=" + ",".join(_PACKET_FIELDS)
+        + ":packet_side_data=side_data_type,skip_samples,discard_padding",
+    )
+    packets = probe.get("packets")
+    if not isinstance(packets, list) or not packets or any(
+        not isinstance(packet, dict) or not set(_PACKET_FIELDS) <= packet.keys()
+        or not _SHA256.fullmatch(str(packet["data_hash"]))
+        or not all(type(packet[key]) is int for key in ("pts", "dts", "duration"))
+        for packet in packets
+    ):
+        raise AudioReviewError("No se pudieron verificar los paquetes de audio aprobados.")
+    return packets
+
+
+def copy_approved_audio(video: Path, approved: Path, output: Path, report: Path,
+                        runner: Callable[..., None]) -> None:
+    """Mux the approved AAC without decoding it or applying effects again."""
+    source_video, source_audio, source_duration = _streams(approved, report)
+    packets = _audio_packets(approved, report)
+    controls = ["-protocol_whitelist", "file,pipe", "-f", "mov"]
+    runner("-copyts", *controls, "-i", video.resolve(), *controls, "-i", approved.resolve(),
+           "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-copytb", 1,
+           "-avoid_negative_ts", "disabled", "-use_editlist", "1", "-movflags", "+faststart", output)
+    final_video, final_audio, final_duration = _streams(output, report)
+    if ({key: value for key, value in final_audio.items() if key != "index"}
+            != {key: value for key, value in source_audio.items() if key != "index"}
+            or packets != _audio_packets(output, report)):
+        raise AudioReviewError("Cambió la pista aprobada o sus marcas de tiempo al reutilizarla.")
+    _, source_start, _ = _track_times(source_video)
+    _, final_start, _ = _track_times(final_video)
+    if (abs(source_start - final_start) > _AUDIO_CLOCK_TOLERANCE
+            or abs(source_duration - final_duration) > _AUDIO_CLOCK_TOLERANCE):
+        raise AudioReviewError("Cambió la sincronía o la duración al reutilizar el audio aprobado.")
+
+
 def _same_video_track(original: dict, result: dict, packets: list[dict]) -> bool:
     excluded = {"index", "duration_ts"}
     if ({key: value for key, value in original.items() if key not in excluded}

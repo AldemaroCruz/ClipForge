@@ -27,6 +27,13 @@ def packed(value):
     return json.dumps(value, allow_nan=False, separators=(",", ":"))
 
 
+FORMAT_TASK = "format_render"
+
+
+def task_document_kind(kind):
+    return {"process": "job", FORMAT_TASK: "export"}.get(kind, kind)
+
+
 def _presentation_metadata(kind, item, *, read=False):
     def convert(container, field):
         if field not in container:
@@ -50,6 +57,15 @@ def _presentation_metadata(kind, item, *, read=False):
     if not read:
         item = copy.deepcopy(item)
     convert(item, "options")
+    if kind in {"draft", "export"} and "options" in item:
+        # Keep strict older Presentation readers usable during an INT rollback.
+        if read:
+            if format_name := item.pop("output_format", None):
+                item["options"]["format"] = format_name
+        elif (format_name := item["options"].pop("format", "9:16")) != "9:16":
+            item["output_format"] = format_name
+        else:
+            item.pop("output_format", None)
     if kind == "job":
         convert(item, "caption_style")
         for clip in item.get("clips", []):
@@ -160,7 +176,8 @@ def admit_beta(c, owner, current_job="", *, caption_job=""):
           JOIN auth_users u ON u.id=p.owner_id
           WHERE d.kind IN ('job','export','selection','alignment','publication_ai','translation_ai',
                            'pause_analysis','pause_render','audio_render')
-            AND d.payload->'pilot'=CAST('true' AS jsonb)
+            AND (d.payload->'pilot'=CAST('true' AS jsonb)
+                 OR (d.kind='export' AND d.payload->'format_pending'=CAST('true' AS jsonb)))
             AND p.deletion_started_at IS NULL AND d.job_id<>:j
             AND NOT (d.job_id=:caption AND COALESCE(d.payload->'clip_captions'=CAST('true' AS jsonb),false))
             AND (
@@ -429,12 +446,15 @@ def worker_progress(job_id, kind, payload):
 
 
 def finish_task(task, payload, manifest):
-    kind = "job" if task["kind"] == "process" else task["kind"]
+    kind = task_document_kind(task["kind"])
+    if task["kind"] == FORMAT_TASK:
+        payload.update(pilot=True)
+        payload.pop("format_pending", None)
     if kind not in {"selection", "alignment", "publication_ai", "translation_ai", "pause_analysis", "pause_render",
                     "audio_render"}:
         public_beta_failure(payload)
     with get_engine().begin() as c:
-        if kind in {"alignment", "pause_analysis", "pause_render", "audio_render"}:
+        if kind in {"alignment", "pause_analysis", "pause_render", "audio_render"} or task["kind"] == FORMAT_TASK:
             # Deletion takes the project lock before fencing all of its tasks.
             project = c.execute(text("""
                 SELECT id FROM auth_projects WHERE id=:j AND deletion_started_at IS NULL FOR UPDATE
@@ -460,7 +480,7 @@ def finish_task(task, payload, manifest):
 def mark_crashed(task):
     with get_engine().begin() as c:
         worker_guard(c, task)
-        kind = "job" if task["kind"] == "process" else task["kind"]
+        kind = task_document_kind(task["kind"])
         doc = document(task["job_id"], kind, task["item_id"], c)
         item = doc["payload"]
         if kind == "selection":
@@ -481,6 +501,9 @@ def mark_crashed(task):
             alignment_failure(item, "WORKER_INTERRUPTED")
         else:
             item.update(status="failed", error="Procesamiento interrumpido. El original se conserva; revisa el estado antes de reintentar.", error_code="WORKER_INTERRUPTED")
+            if task["kind"] == FORMAT_TASK:
+                item["pilot"] = True
+                item.pop("format_pending", None)
             public_beta_failure(item)
         update_document(c, task["job_id"], kind, item)
         c.execute(text("UPDATE cloud_tasks SET status='failed',lease_until=NULL,updated_at=clock_timestamp() WHERE id=:i AND fence=:f"), {"i": task["id"], "f": task["fence"]})

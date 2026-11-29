@@ -11,6 +11,7 @@ from .migrate_transcript_alignment import REVISION as ALIGNMENT_REVISION, upgrad
 from .migrate_translation import REVISION as TRANSLATION_REVISION, upgrade_translation
 from .migrate_pauses import REVISION as PAUSE_REVISION, upgrade_pauses
 from .migrate_audio_edits import REVISION as AUDIO_EDIT_REVISION, upgrade_audio_edits
+from .migrate_formats import REVISION as FORMATS_REVISION, upgrade_formats
 from .migrate_word_highlight import REVISION as CAPTION_HIGHLIGHT_REVISION, upgrade_caption_highlight
 
 BETA_REVISION = "cloud_beta01_0001"
@@ -157,6 +158,7 @@ def upgrade_beta(engine=None):
         translation = upgrade_translation(connection)
         pauses = upgrade_pauses(connection)
         audio_edits = upgrade_audio_edits(connection)
+        formats = upgrade_formats(connection)
     return {"status": "applied" if not revisions else "current", "revision": BETA_REVISION,
             "editorial_status": editorial, "editorial_revision": EDITORIAL_REVISION,
             "deletion_status": deletion, "deletion_revision": DELETION_REVISION,
@@ -167,7 +169,8 @@ def upgrade_beta(engine=None):
             "caption_highlight_status": caption_highlight, "caption_highlight_revision": CAPTION_HIGHLIGHT_REVISION,
             "translation_status": translation, "translation_revision": TRANSLATION_REVISION,
             "pause_status": pauses, "pause_revision": PAUSE_REVISION,
-            "audio_edit_status": audio_edits, "audio_edit_revision": AUDIO_EDIT_REVISION}
+            "audio_edit_status": audio_edits, "audio_edit_revision": AUDIO_EDIT_REVISION,
+            "formats_status": formats, "formats_revision": FORMATS_REVISION}
 
 
 def beta_schema_ready(connection):

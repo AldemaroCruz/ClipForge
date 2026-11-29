@@ -106,7 +106,26 @@ def audio_stem(item):
     return None
 
 
+def export_format(item):
+    from ..presentation import OUTPUT_FORMATS
+
+    options = item.get("options") or {}
+    name = options.get("format", "9:16")
+    width, height = OUTPUT_FORMATS[name]
+    framing = options.get("framing", "contain")
+    geometry = {"ratio": name, "width": width, "height": height, "framing": framing}
+    if framing == "crop":
+        geometry["crop"] = {key: options[key] for key in ("crop_x", "crop_y", "crop_zoom") if key in options}
+    else:
+        geometry["background"] = "blurred" if framing == "blur" else "black"
+    return geometry
+
+
 def export_stem(item):
+    ratio = export_format(item)["ratio"]
+    identity = item.get("id", "")
+    if (ratio != "9:16" or item.get("format_origin")) and isinstance(identity, str) and DOCUMENT_ID.fullmatch(identity):
+        return f"formato_{ratio.replace(':', 'x')}_{identity}"
     return audio_stem(item) or pause_stem(item) or translated_stem(item)
 
 
@@ -117,6 +136,8 @@ def _completed_export(document):
     draft_id = item.get("draft_id")
     if item.get("pilot") is True and audio_stem(item):
         kind = "audio"
+    elif item.get("pilot") is True and item.get("format_origin"):
+        kind = "format"
     elif item.get("pilot") is True and pause_stem(item):
         kind = "pauses"
     elif item.get("pilot") is True and isinstance(draft_id, str) and DOCUMENT_ID.fullmatch(draft_id):
@@ -145,6 +166,8 @@ def export_selection(document, job_id, workspace_id):
     result = {"archive_selection": f"export:{export_id}:{document['revision']}", "archive_files": list(objects)}
     if audio_stem(document["payload"]):
         result["archive_kind"] = "audio"
+    elif document["payload"].get("format_origin"):
+        result["archive_kind"] = "format"
     elif pause_stem(document["payload"]):
         result["archive_kind"] = "pauses"
     elif translated_stem(document["payload"]):
@@ -191,9 +214,8 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                     raise HTTPException(409, "Cambió una exportación seleccionada. Actualizá la lista y volvé a seleccionarla.")
                 payload = export["payload"]
                 stem = export_stem(payload) or f"{export_kind}_{item.output_id}"
-                entry = {
-                    "kind": export_kind, "export_id": item.output_id, "revision": item.revision, "files": files,
-                }
+                entry = {"kind": export_kind, "export_id": item.output_id, "revision": item.revision, "files": files,
+                         "format": export_format(payload)}
                 if origin := payload.get("translation_origin"):
                     entry.update(subtitle_language=origin["target_language"], audio_language=origin["audio_language"],
                                  translation_run_id=origin["run_id"], source=origin["source"])
@@ -204,9 +226,10 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                                  subtitle_language=payload.get("subtitle_language"))
                     if "translation_source" in paused:
                         entry["translation_source"] = paused["translation_source"]
-                if export_kind == "audio":
-                    audio = payload["audio_origin"]
+                if audio := payload.get("audio_origin"):
                     entry["audio"] = {key: audio[key] for key in ("edit_id", "source", "settings", "profile")}
+                if formatted := payload.get("format_origin"):
+                    entry["format_source"] = formatted
                 export_provenance.append(entry)
             folder = ""
             text_content = None

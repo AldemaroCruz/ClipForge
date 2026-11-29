@@ -13,9 +13,15 @@
   const idPattern = /^[a-f0-9]{32}$/;
   const candidatePattern = /^[1-9][0-9]*$/;
   const active = status => ["queued", "running", "validating", "rendering"].includes(status);
-  const framingDefaults = {framing: "contain", crop_x: 0.5, crop_y: 0.5, crop_zoom: 1};
+  const profiles = {
+    "9:16": {width: 1080, height: 1920, label: "Vertical", preview: "11.25rem"},
+    "1:1": {width: 1080, height: 1080, label: "Cuadrado", preview: "13rem"},
+    "16:9": {width: 1920, height: 1080, label: "Horizontal", preview: "18rem"},
+  };
+  const framingDefaults = {format: "9:16", framing: "contain", crop_x: 0.5, crop_y: 0.5, crop_zoom: 1};
   let view = null;
   let previewEnd = null;
+  let previewSegments = [];
   let frameCallback = null;
   let framingCapture = null;
 
@@ -56,11 +62,23 @@
 
   function stopPreview() {
     previewEnd = null;
+    previewSegments = [];
     source.pause();
   }
 
+  function advancePreview() {
+    const next = previewSegments.shift();
+    if (!next) {
+      stopPreview();
+      return;
+    }
+    previewEnd = next.source_end;
+    source.currentTime = next.source_start;
+  }
+
   function updateFrameControls() {
-    const available = Boolean(view?.draft && !view.draft.translation_origin && Number.isFinite(view.frameTime) && !source.seeking);
+    const available = Boolean(view?.draft && !view.draft.translation_origin && !view.draft.format_origin
+      && Number.isFinite(view.frameTime) && !source.seeking);
     el("mark-start").disabled = !available;
     el("mark-end").disabled = !available;
   }
@@ -81,7 +99,7 @@
       state.frameTime = frame.mediaTime;
       updateFrameControls();
       if (!source.seeking) draftHighlight.frame(source.paused ? source.currentTime : frame.mediaTime);
-      if (!source.seeking && previewEnd !== null && frame.mediaTime >= previewEnd) stopPreview();
+      if (!source.seeking && previewEnd !== null && frame.mediaTime >= previewEnd) advancePreview();
       observeSourceFrames(state);
     });
   }
@@ -108,7 +126,7 @@
     draftLogos.reset();
     logos.show(el("sample").querySelector(".caption-frame"), null);
     for (const name of ["config", "status", "draft-status", "summary", "search-topic", "search-guidance", "search-limit",
-      "candidates", "exports", "drafts", "runs", "cues", "transcript-origin"]) {
+      "candidates", "exports", "drafts", "runs", "cues", "transcript-origin", "format-origin"]) {
       el(name).replaceChildren();
     }
     for (const name of ["history", "older-runs", "results", "search-details", "search-guidance", "search-limit", "empty", "retry",
@@ -363,9 +381,10 @@
     return card;
   }
 
-  async function playRange(state, start, end) {
+  async function playRange(state, start, end, remaining = []) {
     if (!visible(state)) return;
     source.scrollIntoView({block: "nearest"});
+    previewSegments = remaining;
     previewEnd = end;
     source.currentTime = start;
     await source.play();
@@ -454,6 +473,30 @@
   function openTranslationDraft(id, draftId) {
     if (!idPattern.test(draftId)) return false;
     return openNewDraft(id, state => request(state, "/drafts/" + draftId));
+  }
+
+  function formatLabel(value) {
+    const format = Object.hasOwn(profiles, value) ? value : framingDefaults.format;
+    const {label, width, height} = profiles[format];
+    return label + " " + format + " · " + width + " × " + height;
+  }
+
+  function formatButton(id, item) {
+    const [kind, sourceId, rawRevision] = item.archive_selection?.split(":") || [];
+    const revision = Number(rawRevision);
+    if (view?.id !== id || item.status !== "completed" || kind !== "export" || sourceId !== item.id || !idPattern.test(sourceId)
+      || !Number.isSafeInteger(revision) || revision < 1) return null;
+    const action = button("Cambiar formato", async () => {
+      try {
+        const opened = await openNewDraft(id, state =>
+          request(state, "/exports/" + sourceId + "/format-draft", auth.payload({revision})));
+        if (opened) el("format").focus({preventScroll: true});
+      } catch {
+        // The editor reports the request error in its status region.
+      }
+    });
+    action.dataset.changeFormat = item.id;
+    return action;
   }
 
   async function openTranslationSource() {
@@ -935,6 +978,35 @@
     }
   }
 
+  function paintCaptionFrame(frame, style, profile, text, cue = null, time = null) {
+    let span = frame.querySelector(":scope > span");
+    if (Boolean(span.highlightCue?.words.length) !== Boolean(cue?.words.length)) {
+      // Chromium can retain an empty layout box after replacing inline word spans with plain text.
+      const replacement = node("span");
+      replacement.className = span.className;
+      span.replaceWith(replacement);
+      span = replacement;
+    }
+    span.hidden = text === null;
+    if (text === null) {
+      renderCaptionWords(span, "", null, null);
+      return;
+    }
+    const units = value => `calc(${value} / ${profile.width} * 100cqw)`;
+    frame.dataset.position = style.subtitle_position;
+    frame.style.setProperty("--caption-inset", units(95));
+    renderCaptionWords(span, text, cue, time);
+    span.style.color = style.subtitle_color;
+    span.style.setProperty("--caption-highlight", style.subtitle_highlight_color ?? defaultHighlightColor);
+    // ASS font size measures the font's ascent plus descent. CSS measures its em square.
+    span.style.fontSize = units((style.subtitle_font_size || 52) * 2048 / 2384);
+    span.style.setProperty("--caption-margin", units(Math.round((style.subtitle_margin_v ?? 230) * profile.height / 1920)));
+    span.style.webkitTextStrokeWidth = units((style.subtitle_outline ?? 3) * 2);
+    span.style.webkitTextStrokeColor = style.subtitle_outline_color ?? "#201510";
+    const shadow = style.subtitle_shadow ?? 1;
+    span.style.textShadow = shadow ? `${units(shadow)} ${units(shadow)} rgb(0 0 0 / 50%)` : "none";
+  }
+
   function showCaptionSample(sample, container, style, logo = null, showUnburned = true, timing = null) {
     const row = timing?.index != null ? container.children[timing.index]
       : container.querySelector("[data-preview]") ?? container.firstElementChild;
@@ -942,35 +1014,16 @@
     const showText = Boolean(row && (style.burn_subtitles || showUnburned));
     const index = showText ? [...container.children].indexOf(row) : -1;
     const cue = timing?.rows[index] || null;
-    let span = frame.firstElementChild;
-    if (Boolean(span.highlightCue?.words.length) !== Boolean(cue?.words.length)) {
-      // Chromium can retain an empty layout box after replacing inline word spans with plain text.
-      const replacement = node("span");
-      span.replaceWith(replacement);
-      span = replacement;
-    }
+    const profile = Object.hasOwn(profiles, style.format) ? profiles[style.format] : profiles["9:16"];
     sample.hidden = !showText && !logo;
-    span.hidden = !showText;
     sample.querySelector(".caption-export-note").hidden = !showText || style.burn_subtitles;
     sample.querySelector("h4").textContent = logo ? (showText ? "Vista previa del subtítulo y logo" : "Vista previa del logo")
       : "Vista previa del subtítulo";
-    logos.show(frame, logo);
-    if (!showText) {
-      renderCaptionWords(span, "", null, null);
-      return;
-    }
-    const units = value => `calc(${value} / 1080 * 100cqw)`;
-    frame.dataset.position = style.subtitle_position;
-    renderCaptionWords(span, cue?.text ?? row.querySelector(".caption-text").value, cue, timing?.time ?? null);
-    span.style.color = style.subtitle_color;
-    span.style.setProperty("--caption-highlight", style.subtitle_highlight_color ?? defaultHighlightColor);
-    // ASS font size measures the font's ascent plus descent. CSS measures its em square.
-    span.style.fontSize = units((style.subtitle_font_size || 52) * 2048 / 2384);
-    span.style.setProperty("--caption-margin", units(style.subtitle_margin_v ?? 230));
-    span.style.webkitTextStrokeWidth = units((style.subtitle_outline ?? 3) * 2);
-    span.style.webkitTextStrokeColor = style.subtitle_outline_color ?? "#201510";
-    const shadow = style.subtitle_shadow ?? 1;
-    span.style.textShadow = shadow ? `${units(shadow)} ${units(shadow)} rgb(0 0 0 / 50%)` : "none";
+    frame.style.setProperty("--caption-aspect", profile.width + " / " + profile.height);
+    frame.style.setProperty("--caption-preview-width", profile.preview);
+    logos.show(frame, logo, profile.width);
+    const text = showText ? (cue?.text ?? row.querySelector(".caption-text").value) : null;
+    paintCaptionFrame(frame, style, profile, text, cue, timing?.time ?? null);
   }
 
   function mountCaptionHighlight(field, player, redraw, {observeFrames = true} = {}) {
@@ -1021,9 +1074,10 @@
 
     function sample() {
       if (!context?.enabled) return null;
-      const time = mediaTime === null ? null : Math.round((mediaTime - context.offset) * 1e6) / 1e6;
+      const value = mediaTime === null ? null : context.clock ? context.clock(mediaTime) : mediaTime - context.offset;
+      const time = value === null ? null : Math.round(value * 1e6) / 1e6;
       const rows = result?.cues || [];
-      const intervals = rows.length ? rows : context.body?.cues || [];
+      const intervals = rows.length ? rows : context.body?.cues || context.cues || [];
       const index = time === null ? null : intervals.findIndex(cue => cue.start <= time && time < cue.end);
       const frame = {index, rows, time};
       showStatus(frame);
@@ -1069,14 +1123,14 @@
 
     function sync(next) {
       context = next;
-      const signature = next?.enabled && next.body ? JSON.stringify([next.id, next.body]) : null;
+      const signature = next?.snapshotKey ?? (next?.enabled && next.body ? JSON.stringify([next.id, next.body]) : null);
       if (signature !== key) {
         requestController?.abort();
         clearTimeout(timer);
         key = signature;
-        result = null;
+        result = next?.saved ?? null;
         error = "";
-        if (key) queue(key, 200);
+        if (key && next.body) queue(key, 200);
       }
       showStatus();
     }
@@ -1142,12 +1196,29 @@
     return styleControls(el, options);
   }
 
+  function keptSegments(state) {
+    const timeline = state.draft?.format_origin?.timeline;
+    return timeline?.kind === "pauses" ? timeline.plan.kept : [];
+  }
+
+  function captionClock(state, time) {
+    const segments = keptSegments(state);
+    if (!segments.length) return time - state.range.start;
+    const segment = segments.find(item => item.source_start <= time && time < item.source_end);
+    return segment ? segment.output_start + time - segment.source_start : null;
+  }
+
   function updateSample() {
     const draft = view?.draft;
     const style = captionStyle(draft?.options);
     const range = view?.range;
     let context = null;
-    if (visible(view) && draft && style.subtitle_highlight_enabled) {
+    if (visible(view) && draft?.format_origin && style.subtitle_highlight_enabled) {
+      const state = view;
+      context = {enabled: true, snapshotKey: draft.id + ":" + draft.revision, cues: draft.cues,
+        clock: time => captionClock(state, time), saved: draft.word_highlight,
+        hint: !draft.word_highlight?.cues?.length ? "Esta fuente conserva subtítulos con color base." : ""};
+    } else if (visible(view) && draft && style.subtitle_highlight_enabled) {
       const inputs = rangeFields();
       const origin = draft.selection_origin;
       const version = draft.word_highlight?.version
@@ -1164,8 +1235,10 @@
 
   function paintCaptionSample() {
     const logo = draftLogos.read();
-    showCaptionSample(el("sample"), el("cues"), captionStyle(view?.draft?.options), logo, true, draftHighlight.sample());
-    if (!el("framing-result").hidden) logos.show(el("framing-composition"), logo);
+    const style = captionStyle(view?.draft?.options);
+    style.format = el("format").value;
+    showCaptionSample(el("sample"), el("cues"), style, logo, true, draftHighlight.sample());
+    if (!el("framing-result").hidden) paintFramingLayers(style, profiles[style.format], logo);
   }
 
   function setCues(cues, start, end, keepSelection) {
@@ -1181,8 +1254,9 @@
       + " · Revisión fuente " + origin.source.revision;
   }
 
-  function configureTranslation(item) {
+  function configureDraftSource(item) {
     const origin = item.translation_origin;
+    const formatSource = item.format_origin;
     const note = el("translation-origin");
     note.hidden = !origin;
     note.textContent = translationDescription(origin);
@@ -1193,18 +1267,26 @@
       el("highlight-enabled").checked = false;
       highlightControls(el);
     }
-    for (const name of ["start", "end", "apply-range"]) el(name).disabled = Boolean(origin);
-    el("add-cue").hidden = Boolean(origin);
-    el("translate").hidden = !item.cues.length;
-    el("pauses").hidden = !window.ClipForgePauses?.eligible(item.start, item.end);
+    const formatNote = el("format-origin");
+    formatNote.hidden = !formatSource;
+    formatNote.textContent = formatSource ? ["Esta variante conserva el recorte y los subtítulos de su fuente.",
+      item.pause_origin && "Se mantienen los tramos de pausas aprobados.",
+      item.audio_origin && "Se conserva el audio aprobado."].filter(Boolean).join(" ") : "";
+    for (const name of ["start", "end", "apply-range"]) el(name).disabled = Boolean(origin || formatSource);
+    el("add-cue").hidden = Boolean(origin || formatSource);
+    el("translate").hidden = Boolean(formatSource) || !item.cues.length;
+    el("pauses").hidden = Boolean(formatSource) || !window.ClipForgePauses?.eligible(item.start, item.end);
     for (const control of el("cues").querySelectorAll('input[data-field], .editorial-cue > button')) {
-      control.disabled = Boolean(origin);
+      control.disabled = Boolean(origin || formatSource);
     }
+    for (const field of el("cues").querySelectorAll(".caption-text")) field.readOnly = Boolean(formatSource);
   }
 
   function framingOptions() {
+    const mode = el("framing").value;
     return {
-      framing: el("framing").value,
+      format: el("format").value,
+      framing: mode === "contain" && el("background").value === "blur" ? "blur" : mode,
       crop_x: Number((el("crop-x").valueAsNumber / 100).toFixed(6)),
       crop_y: Number((el("crop-y").valueAsNumber / 100).toFixed(6)),
       crop_zoom: Number(el("crop-zoom").valueAsNumber.toFixed(6)),
@@ -1212,34 +1294,57 @@
   }
 
   function fillFramingControls(options) {
-    el("framing").value = options.framing ?? framingDefaults.framing;
+    el("format").value = Object.hasOwn(profiles, options.format) ? options.format : framingDefaults.format;
+    el("framing").value = options.framing === "crop" ? "crop" : framingDefaults.framing;
+    el("background").value = options.framing === "blur" ? "blur" : "solid";
     el("crop-x").value = 100 * (options.crop_x ?? framingDefaults.crop_x);
     el("crop-y").value = 100 * (options.crop_y ?? framingDefaults.crop_y);
     el("crop-zoom").value = options.crop_zoom ?? framingDefaults.crop_zoom;
     updateFramingPreview();
   }
 
-  function cropRectangle(width, height, options) {
+  function cropRectangle(width, height, options, profile) {
     // Match the local preview and the FFmpeg graph's even source pixel boundaries.
     const even = value => Math.floor(value / 2) * 2;
-    const cropWidth = Math.max(2, even(Math.min(width, height * 9 / 16) / options.crop_zoom));
-    const cropHeight = Math.max(2, even(Math.min(height, width * 16 / 9) / options.crop_zoom));
+    const ratio = profile.width / profile.height;
+    const cropWidth = Math.max(2, even(Math.min(width, height * ratio) / options.crop_zoom));
+    const cropHeight = Math.max(2, even(Math.min(height, width / ratio) / options.crop_zoom));
     return {width: cropWidth, height: cropHeight,
       x: even((width - cropWidth) * options.crop_x), y: even((height - cropHeight) * options.crop_y)};
   }
 
+  function paintFramingLayers(style, profile, logo) {
+    const frame = el("framing-composition");
+    const time = captionClock(view, Number(el("framing-result").dataset.time));
+    const cues = readCues();
+    const index = time === null ? -1 : cues.findIndex(cue => cue.start <= time && time < cue.end);
+    const row = draftHighlight.sample()?.rows[index];
+    const caption = style.burn_subtitles && index >= 0 ? cues[index].text : null;
+    logos.show(frame, logo, profile.width);
+    paintCaptionFrame(frame, style, profile, caption, row, time);
+  }
+
   function updateFramingPreview() {
     const options = framingOptions();
+    const profile = profiles[options.format];
     el("crop-controls").hidden = options.framing !== "crop";
+    el("background-controls").hidden = options.framing === "crop";
     el("crop-x-value").value = Math.round(100 * options.crop_x) + "%";
     el("crop-y-value").value = Math.round(100 * options.crop_y) + "%";
     el("crop-zoom-value").value = options.crop_zoom.toFixed(2) + "×";
     const result = el("framing-result");
+    result.dataset.format = options.format;
+    result.style.setProperty("--framing-preview-width", options.format === "9:16" ? "10rem" : profile.preview);
+    el("format-resolution").textContent = profile.width + " × " + profile.height + " px";
+    el("framing-caption").textContent = "Encuadre " + options.format;
+    result.setAttribute("aria-label", "Vista previa del encuadre " + options.format);
+    const canvas = el("framing-canvas");
+    canvas.setAttribute("aria-label", "Resultado del encuadre " + options.format);
+    canvas.width = profile.width / 4;
+    canvas.height = profile.height / 4;
     if (result.hidden) return;
-    logos.show(el("framing-composition"), draftLogos.read());
 
     const original = el("framing-original");
-    const canvas = el("framing-canvas");
     const box = el("framing-box");
     const context = canvas.getContext("2d");
     const {width, height} = original;
@@ -1248,13 +1353,14 @@
     context.fillStyle = "#000";
     context.fillRect(0, 0, canvas.width, canvas.height);
     if (options.framing === "crop") {
-      const rect = cropRectangle(width, height, options);
+      const rect = cropRectangle(width, height, options, profile);
       for (const [key, value] of Object.entries(rect)) box.dataset[key] = value;
       Object.assign(box.style, {
         left: 100 * rect.x / width + "%", top: 100 * rect.y / height + "%",
         width: 100 * rect.width / width + "%", height: 100 * rect.height / height + "%",
       });
       context.drawImage(original, rect.x, rect.y, rect.width, rect.height, 0, 0, canvas.width, canvas.height);
+      paintFramingLayers(captionStyle(view?.draft?.options), profile, draftLogos.read());
       return;
     }
     for (const key of ["x", "y", "width", "height"]) delete box.dataset[key];
@@ -1269,6 +1375,7 @@
     const fitWidth = Math.floor(width * contain / 2) * 2;
     const fitHeight = Math.floor(height * contain / 2) * 2;
     context.drawImage(original, (canvas.width - fitWidth) / 2, (canvas.height - fitHeight) / 2, fitWidth, fitHeight);
+    paintFramingLayers(captionStyle(view?.draft?.options), profile, draftLogos.read());
   }
 
   function resetFramingPreview() {
@@ -1323,10 +1430,11 @@
   async function previewFraming() {
     const state = view;
     if (!state?.draft || state.draftBusy || !visible(state) || framingCapture) return;
-    const {start, end} = rangeFields();
+    const range = rangeFields();
+    const start = keptSegments(state)[0]?.source_start ?? range.start;
     if (!el("start").reportValidity()) return;
     const frame = state.frameTime;
-    if (Number.isFinite(frame) && frame >= start && frame < end && !source.seeking
+    if (Number.isFinite(frame) && frame >= start && frame < range.end && captionClock(state, frame) !== null && !source.seeking
         && source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       showFramingFrame(source, frame);
       el("framing-status").textContent = "";
@@ -1398,7 +1506,7 @@
     fillFramingControls(item.options);
     draftLogos.fill(item.logo);
     setCues(item.cues, item.start, item.end, keepSelection);
-    configureTranslation(item);
+    configureDraftSource(item);
     el("revision").textContent = "Revisión guardada " + item.revision;
     updateSample();
     updateFrameControls();
@@ -1498,7 +1606,9 @@
       const range = await applyRange(state);
       if (!visible(state)) return;
       if (action === "preview") {
-        await playRange(state, range.start, range.end);
+        const [first, ...remaining] = keptSegments(state);
+        if (first) await playRange(state, first.source_start, first.source_end, remaining);
+        else await playRange(state, range.start, range.end);
         return;
       }
       if (action === "range") {
@@ -1548,7 +1658,7 @@
       if (!visible(state)) return false;
       state.draft = result;
       fillStyleControls(el, result.options);
-      configureTranslation(result);
+      configureDraftSource(result);
       draftLogos.fill(result.logo);
       el("burn").checked = burn;
       el("revision").textContent = "Revisión guardada " + result.revision;
@@ -1564,8 +1674,10 @@
     const title = item.title || "Clip editado";
     const card = node("article", undefined, "beta-clip");
     card.dataset.exportId = item.id;
+    card.dataset.format = item.options?.format ?? framingDefaults.format;
     const hasCues = Array.isArray(item.cues) ? item.cues.length > 0 : true;
-    card.append(node("h3", title), node("p", "Revisión " + item.draft_revision
+    const revision = item.draft_revision ? " · Revisión " + item.draft_revision : "";
+    card.append(node("h3", title), node("p", formatLabel(card.dataset.format) + revision
       + (item.logo ? " · Con logo" : "")
       + (item.status === "completed" && hasCues && item.options?.burn_subtitles ? " · Subtítulos incrustados" : ""), "muted"));
     if (item.status === "completed") {
@@ -1610,7 +1722,9 @@
       if (publication) links.append(publication);
       const audio = window.ClipForgeAudioReview?.button(state.id, item);
       if (audio) links.append(audio);
-      if (!item.audio_origin && !item.pause_origin && hasCues && item.archive_selection) {
+      const format = formatButton(state.id, item);
+      if (format) links.append(format);
+      if (!item.format_origin && !item.audio_origin && !item.pause_origin && hasCues && item.archive_selection) {
         const translation = window.ClipForgeTranslation?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
         });
@@ -1621,7 +1735,7 @@
           state.id, item.pause_origin.source, false, item.pause_origin));
         reopen.dataset.pauseSettings = item.id;
         links.append(reopen);
-      } else if (!item.audio_origin && item.archive_selection) {
+      } else if (!item.format_origin && !item.audio_origin && item.archive_selection) {
         const pause = window.ClipForgePauses?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
           start: item.start, end: item.end,
@@ -1629,7 +1743,9 @@
         if (pause) links.append(pause);
       }
       card.append(player, links);
-      const include = window.ClipForgeZip?.includeExport(state.id, "editorial", item.id, title + " · revisión " + item.draft_revision);
+      const zipFormat = item.format_origin || card.dataset.format !== framingDefaults.format ? " · " + card.dataset.format : "";
+      const zipLabel = item.draft_revision ? title + " · revisión " + item.draft_revision + zipFormat : title + zipFormat;
+      const include = window.ClipForgeZip?.includeExport(state.id, "editorial", item.id, zipLabel);
       if (include) card.append(include);
     } else {
       const message = item.status === "failed" ? (item.error || "La exportación falló.")
@@ -1645,10 +1761,10 @@
       const result = await request(state, "/exports");
       if (!visible(state)) return;
       const exports = result.exports.filter(item => idPattern.test(item.id)
-        && !window.ClipForgeAudioReview?.isManualVariant(item)
-        && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")));
+        && (item.format_origin || (!window.ClipForgeAudioReview?.isManualVariant(item)
+          && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")))));
       window.ClipForgeZip?.syncExports(state.id, "editorial", exports);
-      const key = JSON.stringify(exports.map(item => [item.id, item.status, item.archive_selection, item.archive_files]));
+      const key = JSON.stringify(exports.map(item => [item.id, item.status, item.options?.format, item.archive_selection, item.archive_files]));
       el("output").hidden = !exports.length;
       if (state.exportKey !== key) {
         el("exports").replaceChildren(...exports.map(item => exportCard(state, item)));
@@ -1760,7 +1876,7 @@
   el("apply-range").addEventListener("click", () => draftAction("range"));
   el("range-preview").addEventListener("click", () => draftAction("preview"));
   el("framing-preview").addEventListener("click", previewFraming);
-  for (const control of ["framing", "crop-x", "crop-y", "crop-zoom"]) {
+  for (const control of ["format", "framing", "background", "crop-x", "crop-y", "crop-zoom"]) {
     el(control).addEventListener("input", updateFramingPreview);
   }
   for (const edge of ["start", "end"]) {
@@ -1781,10 +1897,11 @@
   });
   source.addEventListener("seeked", updateFrameControls);
   source.addEventListener("timeupdate", () => {
-    if (!source.seeking && previewEnd !== null && source.currentTime >= previewEnd) stopPreview();
+    if (!source.seeking && previewEnd !== null && source.currentTime >= previewEnd) advancePreview();
   });
 
-  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft, focusSource};
+  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft,
+    focusSource, formatButton, formatLabel};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
     showCaptionSample, styleControls, fillStyleControls, editorStyle, mountCaptionStyles, mountColorControls, sourceTime,
     mountHighlightControls, mountCaptionHighlight, highlightExportText};

@@ -121,6 +121,8 @@
         if (publication) links.append(publication);
         const audio = window.ClipForgeAudioReview?.button(id, item);
         if (audio) links.append(audio);
+        const format = window.ClipForgeEditorial?.formatButton(id, item);
+        if (format) links.append(format);
         if (!item.audio_origin && item.cues?.length && item.archive_selection) {
           const translation = window.ClipForgeTranslation?.button(id, {
             kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
@@ -179,7 +181,7 @@
     try {
       const response = await auth.json(url(id, "/exports"));
       if (!visible(id, view)) return;
-      const exports = response.exports.filter(item => idPattern.test(item.id) && !item.pause_origin
+      const exports = response.exports.filter(item => idPattern.test(item.id) && !item.pause_origin && !item.format_origin
         && (item.clip_file === "manual.mp4" || window.ClipForgeAudioReview?.isManualVariant(item))
         && Number.isFinite(item.start) && Number.isFinite(item.end));
       renderExports(id, exports);

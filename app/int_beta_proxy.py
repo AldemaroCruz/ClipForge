@@ -66,6 +66,7 @@ ROUTES = {
         rf"/jobs/{JOB}/pause-reviews(?:/{JOB}/renders(?:/{JOB}/approve)?)?",
         rf"/jobs/{JOB}/audio-edits(?:/{JOB}/approve)?",
         rf"/jobs/{JOB}/exports/{JOB}/retry",
+        rf"/jobs/{JOB}/exports/{JOB}/format-draft",
         rf"/jobs/{JOB}/(?:selections(?:/preview|/{JOB}/candidates/[1-5]/draft)?|drafts(?:/{JOB}/exports)?|deletion)",
         rf"/jobs/{JOB}/clips/{CLIP}/captions/retry",
     ),

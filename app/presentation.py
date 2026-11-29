@@ -3,12 +3,22 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+OutputFormat = Literal["9:16", "1:1", "16:9"]
+DEFAULT_OUTPUT_FORMAT: OutputFormat = "9:16"
+OUTPUT_FORMATS: dict[OutputFormat, tuple[int, int]] = {
+    "9:16": (1080, 1920),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+}
+
+
 class Presentation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     framing: Literal["contain", "blur", "crop"] = "contain"
+    # Omitting the legacy default keeps earlier render/idempotency hashes stable.
+    format: OutputFormat = Field(default=DEFAULT_OUTPUT_FORMAT, exclude_if=lambda value: value == DEFAULT_OUTPUT_FORMAT)
     burn_subtitles: bool = False
-    # Script-space font size on the 1080 x 1920 export, not browser CSS pixels.
-    # Flat fields keep multipart uploads and existing JSON requests compatible.
+    # Script-space font size relative to the 1080 px short side.
     subtitle_font_size: int = Field(default=52, ge=24, le=120, strict=True)
     subtitle_color: str = Field(default="#FFFFFF", min_length=7, max_length=7,
                                 pattern=r"^#[0-9a-fA-F]{6}$")
@@ -26,6 +36,10 @@ class Presentation(BaseModel):
     crop_x: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     crop_y: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     crop_zoom: float = Field(default=1, ge=1, le=3, allow_inf_nan=False)
+
+    @property
+    def dimensions(self) -> tuple[int, int]:
+        return OUTPUT_FORMATS[self.format]
 
     @field_validator("subtitle_color", "subtitle_outline_color", "subtitle_highlight_color")
     @classmethod

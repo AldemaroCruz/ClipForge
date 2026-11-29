@@ -1347,13 +1347,15 @@ def main():
     e03_modes = {"e03-prepare", "e03", "e03-cleanup"}
     e04_modes = {"e04-prepare", "e04", "e04-cleanup"}
     e04_worker_modes = {"e04-worker-cold", "e04-worker-reuse"}
+    c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
                                          *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes
-                                                 | e02_modes | e03_modes | e04_modes | e04_worker_modes)])
+                                                 | e02_modes | e03_modes | e04_modes | e04_worker_modes | c05_formats_modes)])
     parser.add_argument("--commit", required=True)
     parser.add_argument("--frontend-revision", required=True)
     parser.add_argument("--api-revision", required=True)
     parser.add_argument("--video", type=Path)
+    parser.add_argument("--c05-vertical-video", type=Path)
     parser.add_argument("--d01-provider-evidence", type=Path)
     parser.add_argument("--e02-provider-evidence", type=Path)
     parser.add_argument("--editorial-model", default="")
@@ -1386,17 +1388,25 @@ def main():
             "d02", "d02-cleanup",
             "d03", "d03-cleanup",
             "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup", "e03", "e03-cleanup", "e04", "e04-cleanup",
+            "c05-formats", "c05-formats-cleanup",
         })
         require(args.report != args.state, "report_and_state_paths_must_differ")
         shared_http.private_file(args.report, must_exist=False)
+        require((args.mode in {"c05-formats-prepare", "c05-formats"}) == (args.c05_vertical_video is not None),
+                "c05_vertical_fixture_argument")
+        if args.c05_vertical_video:
+            require(args.c05_vertical_video.is_absolute() and args.c05_vertical_video.is_file()
+                    and not args.c05_vertical_video.is_symlink() and args.c05_vertical_video.name == "pauses.mp4",
+                    "c05_vertical_fixture_reference")
         require((args.mode in e04_worker_modes | {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
                                "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02",
-                               "e03-prepare", "e03", "e04-prepare", "e04"}
+                               "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats"}
                  and args.video is not None and args.video.is_absolute()
                  and args.video.is_file() and args.video.suffix.lower() == ".mp4") or
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
                                "caption-color", "caption-color-cleanup", "d01", "d01-cleanup", "d02-cleanup",
-                               "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup", "e04-cleanup"}
+                               "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup", "e04-cleanup",
+                               "c05-formats-cleanup"}
                  and args.video is None), "fixture_argument")
         admin = shared_http.validate_admin(json.loads(os.environ.pop("INT_BOOTSTRAP_ADMIN_JSON", "")))
         from playwright.sync_api import sync_playwright
@@ -1467,6 +1477,11 @@ def main():
                 elif args.mode in e04_modes:
                     from scripts import int_hito_e04_browser as e04
                     action = {"e04-prepare": e04.prepare, "e04": e04.acceptance, "e04-cleanup": e04.cleanup}[args.mode]
+                    action(browser, args, admin, report)
+                elif args.mode in c05_formats_modes:
+                    from scripts import int_hito_c05_formats_browser as c05
+                    action = {"c05-formats-prepare": c05.prepare, "c05-formats": c05.acceptance,
+                              "c05-formats-cleanup": c05.cleanup}[args.mode]
                     action(browser, args, admin, report)
                 elif args.mode in caption_modes:
                     from scripts import int_hito_c_caption_color_browser as color

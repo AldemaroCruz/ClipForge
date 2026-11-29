@@ -13,6 +13,7 @@ from .worker_reuse import dispatch_snapshot, idle_slots
 
 def _pending(c, beta, cleanup_only):
     limit = 100
+    busy = 0
     available = 0
     deferred = []
     if beta:
@@ -36,7 +37,8 @@ def _pending(c, beta, cleanup_only):
             WHERE (t.status IN ('running','cancelled') AND t.lease_until>clock_timestamp())
               OR (t.status='queued' AND d.payload->'pilot'=CAST('true' AS jsonb)
                   AND (t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                  'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                  'pause_analysis','pause_render','audio_render','format_render')
+                      OR e.payload->'pilot'=CAST('true' AS jsonb))
                   AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
                   AND o.dispatched_at>clock_timestamp()-
                     CASE WHEN o.last_error IS NULL THEN interval '5 minutes' ELSE interval '15 seconds' END)
@@ -53,7 +55,8 @@ def _pending(c, beta, cleanup_only):
         LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
         WHERE COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
           AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
-                                      'pause_analysis','pause_render','audio_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                      'pause_analysis','pause_render','audio_render','format_render')
+              OR e.payload->'pilot'=CAST('true' AS jsonb))
           AND (NOT :cleanup_only OR t.kind='delete')
           AND ((t.status='queued' AND
               NOT (t.id=ANY(CAST(:deferred AS varchar[]))) AND
@@ -78,6 +81,9 @@ def _pending(c, beta, cleanup_only):
         """), {"beta": beta, "limit": limit, "deferred": deferred, "cleanup_only": cleanup_only}).mappings().all()
     # Select only as many queued tasks as live pollers can service. Their
     # outbox rows remain untouched so a disconnected poller can be retried.
+    snapshot = {"reserved_or_running": busy, "available_reuse_slots": available,
+                "wake_limit": limit, "eligible_in_dispatch_batch": len(pending),
+                "deferred_cleanup_count": len(deferred)}
     delegated, wakeups = [], []
     for task in pending:
         if available and task["status"] == "queued":
@@ -85,7 +91,7 @@ def _pending(c, beta, cleanup_only):
             available -= 1
         else:
             wakeups.append(task)
-    return wakeups, delegated
+    return wakeups, delegated, snapshot
 
 
 def reconcile(*, cleanup_only=False):
@@ -99,10 +105,11 @@ def reconcile(*, cleanup_only=False):
     with get_engine().begin() as c:
         c.execute(text("SELECT pg_advisory_xact_lock(1837086404)"))
         with dispatch_snapshot(c, beta):
-            pending, delegated = _pending(c, beta, cleanup_only)
+            pending, delegated, snapshot = _pending(c, beta, cleanup_only)
         for task in delegated:
             print(json.dumps({"event": "worker_dispatch_delegated", "job_id": task["job_id"],
-                              "task_id": task["task_id"], "decision_epoch": time.time()}), flush=True)
+                              "task_id": task["task_id"], "decision_epoch": time.time(),
+                              "queue_at_dispatch": snapshot}), flush=True)
         if not pending:
             return {"status": "current", "dispatched": 0}
         url = ("https://run.googleapis.com/v2/projects/" + quote(cfg.project, safe="") + "/locations/" + quote(cfg.region, safe="") + "/jobs/" + quote(cfg.job, safe="") + ":run")
@@ -116,7 +123,8 @@ def reconcile(*, cleanup_only=False):
             if beta:
                 task = tasks[0]
                 receipt = {"job_id": task["job_id"], "task_id": task["task_id"],
-                           "attempt": task["attempts"] + 1, "request_epoch": requested_at}
+                           "attempt": task["attempts"] + 1, "request_epoch": requested_at,
+                           "queue_at_dispatch": snapshot}
                 print(json.dumps({"event": "worker_dispatch_request", **receipt}), flush=True)
             try:
                 response = request("POST", url, json={}, timeout=(3, 5)) if beta else request("POST", url, json={})

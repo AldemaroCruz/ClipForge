@@ -167,7 +167,7 @@ def _resolve(connection, job, selection, workspace):
         item = export["payload"]
         title = item.get("title", "")
         origin = item.get("selection_origin", {})
-        if origin.get("mode") == "transcript" and kind != "audio":
+        if origin.get("mode") == "transcript" and kind not in {"audio", "format"}:
             kind = "transcript"
     translation_origin = item.get("translation_origin", {})
     pause_origin = item.get("pause_origin", {})
@@ -214,6 +214,8 @@ def _resolve(connection, job, selection, workspace):
         resolved["pause_source_selection"] = pause_origin.get("source_selection")
     if audio_origin := item.get("audio_origin"):
         resolved["audio_source_selection"] = audio_origin["source"]["selection"]
+    if format_origin := item.get("format_origin"):
+        resolved["format_source_selection"] = format_origin["source"]["selection"]
     return resolved
 
 
@@ -276,6 +278,8 @@ def read(job_id, selection, principal):
         entry = {key: row[key] for key in ("selection", "revision", "title")}
         if row["selection"] == resolved.get("audio_source_selection"):
             entry["audio_edit"] = True
+        if row["selection"] == resolved.get("format_source_selection"):
+            entry["format_edit"] = True
         if row["content_sha256"] != resolved["content_sha256"]:
             entry["language"] = row["language"]
             if row["content_sha256"] == resolved.get("pause_source_content_sha256"):
@@ -426,6 +430,8 @@ def reuse(job_id, payload, principal):
         fields["reused_from"] = {key: source[key] for key in ("selection", "revision", "content_sha256")}
         if source["selection"] == resolved.get("audio_source_selection"):
             fields["reused_from"]["audio_edit"] = True
+        if source["selection"] == resolved.get("format_source_selection"):
+            fields["reused_from"]["format_edit"] = True
         if source["content_sha256"] != resolved["content_sha256"]:
             if source["content_sha256"] == resolved.get("pause_source_content_sha256"):
                 fields["reused_from"]["pause_edit"] = True

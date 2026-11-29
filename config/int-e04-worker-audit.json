@@ -1,0 +1,450 @@
+{
+  "cold": {
+    "claims": {
+      "analysis": {
+        "activated_epoch": 1795911258.098209,
+        "claim_epoch": 1795911361.407582,
+        "dispatch_operation": "projects/clipforgebeta2/locations/us-central1/operations/73fc15cc-018e-42bc-9960-3ffba503a59b",
+        "fence": 1,
+        "job_id": "911b490695ac40a0be09c8c295eae77c",
+        "outbox_attempt_observed_at_child_start": 1,
+        "published_epoch": 1795911363.248968,
+        "task_id": "5a007db7b924485aa7f3b25bc8ce3e8d",
+        "worker": {
+          "execution": "clipforge-int-worker-2wd6r",
+          "task_attempt": 0,
+          "task_index": 0
+        },
+        "worker_idle_before_claim_seconds": 0,
+        "worker_task_ordinal": 7
+      },
+      "render": {
+        "activated_epoch": 1795911364.352922,
+        "claim_epoch": 1795911442.068265,
+        "dispatch_operation": "projects/clipforgebeta2/locations/us-central1/operations/aa2b9fef-5168-458a-8581-993b9a6ceda0",
+        "fence": 1,
+        "job_id": "911b490695ac40a0be09c8c295eae77c",
+        "outbox_attempt_observed_at_child_start": 1,
+        "published_epoch": 1795911450.1792996,
+        "task_id": "1710e6a5adb948aeb2193bad42ccb9ce",
+        "worker": {
+          "execution": "clipforge-int-worker-xncsp",
+          "task_attempt": 0,
+          "task_index": 0
+        },
+        "worker_idle_before_claim_seconds": 0,
+        "worker_task_ordinal": 1
+      }
+    },
+    "fixture_sha256": "daace878a076d58fa8e2f030fc2ccc225bdc5e57fe3de4b8e7c7463b9064e38a",
+    "metadata": {
+      "confirmed_empty": [],
+      "confirmed_useful": [
+        "clipforge-int-worker-2wd6r",
+        "clipforge-int-worker-vngfl",
+        "clipforge-int-worker-xncsp"
+      ],
+      "delegated_task_ids": [],
+      "executions": {
+        "clipforge-int-worker-2wd6r": {
+          "completed_epoch": 1795911366.565475,
+          "created_epoch": 1795911289.573784,
+          "creation_in_trial": "other_execution_during_trial",
+          "idle_budget_seconds": 0,
+          "idle_seconds": 0,
+          "profile": {
+            "cpu": 4,
+            "gib": 4,
+            "image": "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c",
+            "max_retries": 0,
+            "parallelism": 1,
+            "provider_daily_limit": 100,
+            "provider_model": "gpt-6-luna",
+            "reuse_seconds": 0,
+            "revision": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+            "source": "cloud_run_execution_template",
+            "task_count": 1,
+            "timeout_seconds": 1200,
+            "worker_account": "clipforge-worker-int@clipforgebeta2.iam.gserviceaccount.com"
+          },
+          "read": "available",
+          "reuse_max_age_seconds": 0,
+          "scope_work": {
+            "claim_to_finish_seconds": 9.75596,
+            "last_child_finished_epoch": 1795911363.49057,
+            "other_claims": 6,
+            "trial_tasks": [
+              "5a007db7b924485aa7f3b25bc8ce3e8d"
+            ]
+          },
+          "started_epoch": 1795911299.042734,
+          "startup_window_seconds": 0,
+          "supervisor_seconds": 10.515001,
+          "task": {
+            "observed_runtime_seconds": 15.152095,
+            "read": "available",
+            "resource": "projects/clipforgebeta2/locations/us-central1/jobs/clipforge-int-worker/executions/clipforge-int-worker-2wd6r/tasks/clipforge-int-worker-2wd6r-task0",
+            "scheduled_to_start_seconds": 51.317043
+          },
+          "tasks_claimed": 7,
+          "terminal_epoch": 1795911363.526202,
+          "terminal_status": "drained"
+        },
+        "clipforge-int-worker-vngfl": {
+          "completed_epoch": 1795911366.594234,
+          "created_epoch": 1795911258.238076,
+          "creation_in_trial": "requested_for_trial_task",
+          "idle_budget_seconds": 0,
+          "idle_seconds": 0,
+          "profile": {
+            "cpu": 4,
+            "gib": 4,
+            "image": "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c",
+            "max_retries": 0,
+            "parallelism": 1,
+            "provider_daily_limit": 100,
+            "provider_model": "gpt-6-luna",
+            "reuse_seconds": 0,
+            "revision": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+            "source": "cloud_run_execution_template",
+            "task_count": 1,
+            "timeout_seconds": 1200,
+            "worker_account": "clipforge-worker-int@clipforgebeta2.iam.gserviceaccount.com"
+          },
+          "read": "available",
+          "reuse_max_age_seconds": 0,
+          "scope_work": {
+            "claim_to_finish_seconds": 8.48926,
+            "last_child_finished_epoch": 1795911362.242443,
+            "other_claims": 8,
+            "trial_tasks": []
+          },
+          "started_epoch": 1795911269.127984,
+          "startup_window_seconds": 0,
+          "supervisor_seconds": 9.247707,
+          "task": {
+            "observed_runtime_seconds": 15.238333,
+            "read": "available",
+            "resource": "projects/clipforgebeta2/locations/us-central1/jobs/clipforge-int-worker/executions/clipforge-int-worker-vngfl/tasks/clipforge-int-worker-vngfl-task0",
+            "scheduled_to_start_seconds": 81.012223
+          },
+          "tasks_claimed": 8,
+          "terminal_epoch": 1795911362.263239,
+          "terminal_status": "drained"
+        },
+        "clipforge-int-worker-xncsp": {
+          "completed_epoch": 1795911454.77833,
+          "created_epoch": 1795911364.479404,
+          "creation_in_trial": "requested_for_trial_task",
+          "idle_budget_seconds": 0,
+          "idle_seconds": 0,
+          "profile": {
+            "cpu": 4,
+            "gib": 4,
+            "image": "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c",
+            "max_retries": 0,
+            "parallelism": 1,
+            "provider_daily_limit": 100,
+            "provider_model": "gpt-6-luna",
+            "reuse_seconds": 0,
+            "revision": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+            "source": "cloud_run_execution_template",
+            "task_count": 1,
+            "timeout_seconds": 1200,
+            "worker_account": "clipforge-worker-int@clipforgebeta2.iam.gserviceaccount.com"
+          },
+          "read": "available",
+          "reuse_max_age_seconds": 0,
+          "scope_work": {
+            "claim_to_finish_seconds": 8.346626,
+            "last_child_finished_epoch": 1795911450.414891,
+            "other_claims": 0,
+            "trial_tasks": [
+              "1710e6a5adb948aeb2193bad42ccb9ce"
+            ]
+          },
+          "started_epoch": 1795911369.448094,
+          "startup_window_seconds": 0,
+          "supervisor_seconds": 8.993215,
+          "task": {
+            "observed_runtime_seconds": 13.559569,
+            "read": "available",
+            "resource": "projects/clipforgebeta2/locations/us-central1/jobs/clipforge-int-worker/executions/clipforge-int-worker-xncsp/tasks/clipforge-int-worker-xncsp-task0",
+            "scheduled_to_start_seconds": 69.411633
+          },
+          "tasks_claimed": 1,
+          "terminal_epoch": 1795911450.446601,
+          "terminal_status": "drained"
+        }
+      },
+      "observed_requests": [
+        {
+          "attempt": 1,
+          "failed_response": false,
+          "task_id": "1710e6a5adb948aeb2193bad42ccb9ce"
+        },
+        {
+          "attempt": 1,
+          "failed_response": false,
+          "task_id": "5a007db7b924485aa7f3b25bc8ce3e8d"
+        }
+      ],
+      "operations": [
+        {
+          "execution": "clipforge-int-worker-vngfl",
+          "execution_matches_claim": false,
+          "operation": "projects/clipforgebeta2/locations/us-central1/operations/73fc15cc-018e-42bc-9960-3ffba503a59b",
+          "read": "available",
+          "task_id": "5a007db7b924485aa7f3b25bc8ce3e8d"
+        },
+        {
+          "execution": "clipforge-int-worker-xncsp",
+          "execution_matches_claim": true,
+          "operation": "projects/clipforgebeta2/locations/us-central1/operations/aa2b9fef-5168-458a-8581-993b9a6ceda0",
+          "read": "available",
+          "task_id": "1710e6a5adb948aeb2193bad42ccb9ce"
+        }
+      ],
+      "trial_task_sightings": {
+        "1710e6a5adb948aeb2193bad42ccb9ce": {
+          "claim": 1,
+          "finish": 1,
+          "job_wide_claim": 1,
+          "job_wide_finish": 1,
+          "matched_claim": 1,
+          "matched_finish": 1
+        },
+        "5a007db7b924485aa7f3b25bc8ce3e8d": {
+          "claim": 1,
+          "finish": 1,
+          "job_wide_claim": 1,
+          "job_wide_finish": 1,
+          "matched_claim": 1,
+          "matched_finish": 1
+        }
+      }
+    },
+    "pause": {
+      "end": 1103.6,
+      "start": 1102.2
+    },
+    "preview_duration_seconds": 22.6,
+    "ready_to_preview_post_seconds": 0.185739,
+    "same_execution": false,
+    "status": "browser_verified"
+  },
+  "commit": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+  "comparison": {
+    "allocated_gib": 4,
+    "allocated_vcpu": 4,
+    "billable_seconds_by_execution": null,
+    "billing_scope": "cloud_run_job_metric_has_no_execution_label",
+    "cold_enqueue_to_render_claim_seconds": 77.715343,
+    "cold_observed_execution_seconds": 43.949997,
+    "cold_render_started_its_worker": true,
+    "comparable_interaction_pace": true,
+    "compatible_execution_profiles": true,
+    "exclusive_task_claims": {
+      "cold": "confirmed",
+      "reuse": "confirmed"
+    },
+    "execution_seconds_source": "cloud_run_task_start_to_completion_in_linked_executions_includes_other_work",
+    "expiry": null,
+    "observed_execution_seconds_difference": 15.062708,
+    "render_queue_wait_reduction_seconds": 77.682339,
+    "reuse_enqueue_to_render_claim_seconds": 0.033004,
+    "reuse_observed_execution_seconds": 59.012705,
+    "reuse_observed_idle_before_render_claim_seconds": 3.81575,
+    "warm_idle_before_enqueue_seconds": 3.782746,
+    "warm_window_effect_verified": true
+  },
+  "reuse": {
+    "claims": {
+      "analysis": {
+        "activated_epoch": 1795911465.760478,
+        "claim_epoch": 1795911529.56247,
+        "dispatch_operation": "projects/clipforgebeta2/locations/us-central1/operations/4958afca-bc49-4920-a688-73b5cefcaf9b",
+        "fence": 1,
+        "job_id": "a85e0abb9f954720b803f1ef57acc261",
+        "outbox_attempt_observed_at_child_start": 1,
+        "published_epoch": 1795911531.338615,
+        "task_id": "125f13ad73be4b46a21a5bfd664a66ed",
+        "worker": {
+          "execution": "clipforge-int-worker-6ps6f",
+          "task_attempt": 0,
+          "task_index": 0
+        },
+        "worker_idle_before_claim_seconds": 0,
+        "worker_task_ordinal": 3
+      },
+      "render": {
+        "activated_epoch": 1795911533.356407,
+        "claim_epoch": 1795911533.389411,
+        "dispatch_operation": null,
+        "fence": 1,
+        "job_id": "a85e0abb9f954720b803f1ef57acc261",
+        "outbox_attempt_observed_at_child_start": 0,
+        "published_epoch": 1795911541.4101026,
+        "task_id": "014f559d4c6b4313a3bf491982d4dd0a",
+        "worker": {
+          "execution": "clipforge-int-worker-cjzrk",
+          "task_attempt": 0,
+          "task_index": 0
+        },
+        "worker_idle_before_claim_seconds": 3.81575,
+        "worker_task_ordinal": 3
+      }
+    },
+    "fixture_sha256": "daace878a076d58fa8e2f030fc2ccc225bdc5e57fe3de4b8e7c7463b9064e38a",
+    "metadata": {
+      "confirmed_empty": [],
+      "confirmed_useful": [
+        "clipforge-int-worker-6ps6f",
+        "clipforge-int-worker-cjzrk"
+      ],
+      "delegated_task_ids": [
+        "014f559d4c6b4313a3bf491982d4dd0a"
+      ],
+      "executions": {
+        "clipforge-int-worker-6ps6f": {
+          "completed_epoch": 1795911548.318674,
+          "created_epoch": 1795911465.896496,
+          "creation_in_trial": "requested_for_trial_task",
+          "idle_budget_seconds": 30,
+          "idle_seconds": 12.008594,
+          "profile": {
+            "cpu": 4,
+            "gib": 4,
+            "image": "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c",
+            "max_retries": 0,
+            "parallelism": 1,
+            "provider_daily_limit": 100,
+            "provider_model": "gpt-6-luna",
+            "reuse_seconds": 12,
+            "revision": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+            "source": "cloud_run_execution_template",
+            "task_count": 1,
+            "timeout_seconds": 1200,
+            "worker_account": "clipforge-worker-int@clipforgebeta2.iam.gserviceaccount.com"
+          },
+          "read": "available",
+          "reuse_max_age_seconds": 600,
+          "scope_work": {
+            "claim_to_finish_seconds": 3.870912,
+            "last_child_finished_epoch": 1795911531.488874,
+            "other_claims": 2,
+            "trial_tasks": [
+              "125f13ad73be4b46a21a5bfd664a66ed"
+            ]
+          },
+          "started_epoch": 1795911469.350842,
+          "startup_window_seconds": 12,
+          "supervisor_seconds": 16.63596,
+          "task": {
+            "observed_runtime_seconds": 24.347795,
+            "read": "available",
+            "resource": "projects/clipforgebeta2/locations/us-central1/jobs/clipforge-int-worker/executions/clipforge-int-worker-6ps6f/tasks/clipforge-int-worker-6ps6f-task0",
+            "scheduled_to_start_seconds": 53.561253
+          },
+          "tasks_claimed": 3,
+          "terminal_epoch": 1795911543.519046,
+          "terminal_status": "drained"
+        },
+        "clipforge-int-worker-cjzrk": {
+          "completed_epoch": 1795911558.35738,
+          "created_epoch": 1795911473.20052,
+          "creation_in_trial": "other_execution_during_trial",
+          "idle_budget_seconds": 30,
+          "idle_seconds": 15.823716,
+          "profile": {
+            "cpu": 4,
+            "gib": 4,
+            "image": "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c",
+            "max_retries": 0,
+            "parallelism": 1,
+            "provider_daily_limit": 100,
+            "provider_model": "gpt-6-luna",
+            "reuse_seconds": 12,
+            "revision": "a38a5a36969dd4fc187a3582a8049b1fbc338194",
+            "source": "cloud_run_execution_template",
+            "task_count": 1,
+            "timeout_seconds": 1200,
+            "worker_account": "clipforge-worker-int@clipforgebeta2.iam.gserviceaccount.com"
+          },
+          "read": "available",
+          "reuse_max_age_seconds": 600,
+          "scope_work": {
+            "claim_to_finish_seconds": 10.332818,
+            "last_child_finished_epoch": 1795911541.577567,
+            "other_claims": 2,
+            "trial_tasks": [
+              "014f559d4c6b4313a3bf491982d4dd0a"
+            ]
+          },
+          "started_epoch": 1795911481.298153,
+          "startup_window_seconds": 12,
+          "supervisor_seconds": 26.890355,
+          "task": {
+            "observed_runtime_seconds": 34.66491,
+            "read": "available",
+            "resource": "projects/clipforgebeta2/locations/us-central1/jobs/clipforge-int-worker/executions/clipforge-int-worker-cjzrk/tasks/clipforge-int-worker-cjzrk-task0",
+            "scheduled_to_start_seconds": 41.402825
+          },
+          "tasks_claimed": 3,
+          "terminal_epoch": 1795911553.605928,
+          "terminal_status": "drained"
+        }
+      },
+      "observed_requests": [
+        {
+          "attempt": 1,
+          "failed_response": false,
+          "task_id": "125f13ad73be4b46a21a5bfd664a66ed"
+        }
+      ],
+      "operations": [
+        {
+          "execution": "clipforge-int-worker-6ps6f",
+          "execution_matches_claim": true,
+          "operation": "projects/clipforgebeta2/locations/us-central1/operations/4958afca-bc49-4920-a688-73b5cefcaf9b",
+          "read": "available",
+          "task_id": "125f13ad73be4b46a21a5bfd664a66ed"
+        }
+      ],
+      "trial_task_sightings": {
+        "014f559d4c6b4313a3bf491982d4dd0a": {
+          "claim": 1,
+          "finish": 1,
+          "job_wide_claim": 1,
+          "job_wide_finish": 1,
+          "matched_claim": 1,
+          "matched_finish": 1
+        },
+        "125f13ad73be4b46a21a5bfd664a66ed": {
+          "claim": 1,
+          "finish": 1,
+          "job_wide_claim": 1,
+          "job_wide_finish": 1,
+          "matched_claim": 1,
+          "matched_finish": 1
+        }
+      }
+    },
+    "pause": {
+      "end": 1103.6,
+      "start": 1102.2
+    },
+    "preview_duration_seconds": 22.6,
+    "ready_to_preview_post_seconds": 0.180419,
+    "same_execution": false,
+    "status": "browser_verified"
+  },
+  "schema": "clipforge-int-worker-comparison-2",
+  "source": {
+    "artifact_sha256": "a6b68a5cc87c29b29e685ad7883845db48e1f434a0fc012151e60026c48f6782",
+    "cold_browser_sha256": "40367d1d22b2f6b72067e5b6cdd3749cd47e79a293456f0f6f1804339b92ef0d",
+    "github_run_id": 46203995220,
+    "reuse_browser_sha256": "3c00ab55fff682555a7b7981b030c718286147e5ca7f0ccc799d186e2356540b",
+    "short_artifact_id": 15287279340
+  }
+}

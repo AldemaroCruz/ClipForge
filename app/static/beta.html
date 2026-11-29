@@ -242,6 +242,7 @@
                 <legend>Editar borrador</legend>
                 <p id="editorial-transcript-origin" class="muted" hidden></p>
                 <p id="editorial-translation-origin" class="muted" hidden></p>
+                <p id="editorial-format-origin" class="muted" hidden></p>
                 <label for="editorial-title">Título del clip</label>
                 <input type="text" id="editorial-title" maxlength="120" required>
                 <div class="mvp-range">
@@ -265,13 +266,32 @@
                   <button type="button" id="editorial-apply-range" class="secondary">Aplicar recorte</button>
                 </div>
                 <section aria-labelledby="editorial-framing-heading">
-                  <h4 id="editorial-framing-heading">Encuadre vertical</h4>
-                  <label for="editorial-framing">Encuadre de la exportación</label>
-                  <select id="editorial-framing">
-                    <option value="contain">Imagen completa · bandas negras</option>
-                    <option value="blur">Imagen completa · fondo desenfocado</option>
-                    <option value="crop">Recorte manual · 9:16</option>
-                  </select>
+                  <h4 id="editorial-framing-heading">Formato y encuadre</h4>
+                  <div class="mvp-range">
+                    <div>
+                      <label for="editorial-format">Formato de exportación</label>
+                      <select id="editorial-format" aria-describedby="editorial-format-resolution">
+                        <option value="9:16">Vertical 9:16</option>
+                        <option value="1:1">Cuadrado 1:1</option>
+                        <option value="16:9">Horizontal 16:9</option>
+                      </select>
+                      <p id="editorial-format-resolution" class="muted">1080 × 1920 px</p>
+                    </div>
+                    <div>
+                      <label for="editorial-framing">Encuadre de la exportación</label>
+                      <select id="editorial-framing">
+                        <option value="contain">Encajar completo</option>
+                        <option value="crop">Recortar para llenar</option>
+                      </select>
+                    </div>
+                    <div id="editorial-background-controls">
+                      <label for="editorial-background">Fondo al encajar</label>
+                      <select id="editorial-background">
+                        <option value="solid">Negro sólido</option>
+                        <option value="blur">Desenfocado</option>
+                      </select>
+                    </div>
+                  </div>
                   <div id="editorial-crop-controls" class="mvp-range framing-sliders" hidden>
                     <div>
                       <label for="editorial-crop-x">Posición horizontal</label>
@@ -302,9 +322,10 @@
                       </div>
                     </figure>
                     <figure>
-                      <figcaption>Encuadre 9:16</figcaption>
+                      <figcaption id="editorial-framing-caption">Encuadre 9:16</figcaption>
                       <div id="editorial-framing-composition" class="framing-composition">
                         <canvas id="editorial-framing-canvas" width="270" height="480" aria-label="Resultado del encuadre vertical"></canvas>
+                        <span class="caption-overlay" hidden></span>
                       </div>
                     </figure>
                   </div>
@@ -337,7 +358,7 @@
                 <button id="editorial-save-style" class="secondary caption-save-style" type="button" aria-controls="editorial-styles">Guardar como estilo</button>
                 <section id="editorial-sample" class="caption-sample" aria-labelledby="editorial-sample-heading" hidden>
                   <h4 id="editorial-sample-heading">Vista previa del subtítulo</h4>
-                  <div class="caption-frame"><span></span></div>
+                  <div class="caption-frame"><span class="caption-overlay"></span></div>
                   <p class="muted caption-export-note" hidden>Activa «Incrustar subtítulos en el MP4» para incluir este estilo en el video.</p>
                 </section>
                 <p id="editorial-highlight-status" class="status beta-message" role="status" hidden></p>

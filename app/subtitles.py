@@ -9,7 +9,7 @@ import re
 import textwrap
 from typing import Any
 
-from .presentation import Presentation
+from .presentation import DEFAULT_OUTPUT_FORMAT, OutputFormat, Presentation
 
 
 class SubtitleError(ValueError):
@@ -180,28 +180,31 @@ def _highlight_events(cue, text, row, base_color, active_color):
 def to_ass(cues: list[dict[str, Any]], *, font_size: int = 52,
            color: str = "#FFFFFF", position: str = "bottom", margin_v: int = 230,
            outline: int = 3, outline_color: str = "#201510", shadow: int = 1,
-           highlight_color: str = "#FFFF00", word_highlight: dict | None = None) -> str:
+           highlight_color: str = "#FFFF00", word_highlight: dict | None = None,
+           output_format: OutputFormat = DEFAULT_OUTPUT_FORMAT) -> str:
     # Validate even direct calls: never interpolate arbitrary ASS/style markup.
     style = Presentation(subtitle_font_size=font_size, subtitle_color=color,
                          subtitle_position=position, subtitle_margin_v=margin_v,
                          subtitle_outline=outline, subtitle_outline_color=outline_color, subtitle_highlight_color=highlight_color,
-                         subtitle_shadow=shadow)
+                         subtitle_shadow=shadow, format=output_format)
     base_color = _ass_bgr(style.subtitle_color)
     active_color = _ass_bgr(style.subtitle_highlight_color)
     ass_color = f"&H00{base_color}"  # opaque AABBGGRR
     ass_border = f"&H00{_ass_bgr(style.subtitle_outline_color)}"
     alignment = {"bottom": 2, "center": 5, "top": 8}[style.subtitle_position]
+    width, height = style.dimensions
+    vertical_margin = (style.subtitle_margin_v * height + 960) // 1920
     # Font is provided by the container OS package; no font bytes are bundled.
     header = f"""[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {width}
+PlayResY: {height}
 WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{style.subtitle_font_size},{ass_color},{ass_color},{ass_border},&H80000000,-1,0,0,0,100,100,0,0,1,{style.subtitle_outline},{style.subtitle_shadow},{alignment},95,95,{style.subtitle_margin_v},1
+Style: Default,DejaVu Sans,{style.subtitle_font_size},{ass_color},{ass_color},{ass_border},&H80000000,-1,0,0,0,100,100,0,0,1,{style.subtitle_outline},{style.subtitle_shadow},{alignment},95,95,{vertical_margin},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

@@ -53,6 +53,16 @@ variable "acceptance_nonce" {
   }
 }
 
+variable "worker_reuse_seconds" {
+  description = "Previously accepted INT worker reuse window."
+  type        = number
+  default     = 0
+  validation {
+    condition     = contains([0, 12], var.worker_reuse_seconds)
+    error_message = "Use an INT worker reuse window of 0 or 12 seconds."
+  }
+}
+
 variable "editorial_provider" {
   description = "Optional OpenAI configuration for the INT editorial worker. These are references, not secret values."
   type = object({
@@ -243,7 +253,9 @@ resource "google_cloud_run_v2_job" "task" {
     worker = {
       name  = local.worker_job, identity = local.worker_identity, credential = local.credentials.application
       image = var.worker_image, args = ["-m", "app.cloud.worker"], cpu = local.worker_cpu, memory = "4Gi", timeout = "1200s"
-      user  = "clipforge_app", extra = merge(local.cloud, local.editorial)
+      user = "clipforge_app", extra = merge(local.cloud, local.editorial, var.worker_reuse_seconds == 12 ? {
+        CLIPFORGE_INT_WORKER_REUSE_SECONDS = "12"
+      } : {})
     }
     migrate = {
       name  = local.migrate_job, identity = local.migrator_identity, credential = local.credentials.migrator

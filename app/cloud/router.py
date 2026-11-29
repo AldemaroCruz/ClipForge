@@ -21,7 +21,7 @@ from ..editorial import EditorialContent, DraftUpdate, ProjectName, RangeChange,
 from ..logo_placement import LogoPlacement
 from ..presentation import Presentation, ExportRequest, separate_highlight
 from ..subtitles import SubtitleError, cues_from_segments, to_srt, to_vtt, validate_cues
-from . import audio_edits, caption_styles, clip_captions, clip_package, creator_logos, pauses, project_deletion, publication, transcript_selection, translation
+from . import audio_edits, caption_styles, clip_captions, clip_package, creator_logos, format_edits, pauses, project_deletion, publication, transcript_selection, translation
 from . import word_highlight
 from . import editorial_selection as selection
 from . import repository as repo
@@ -788,6 +788,12 @@ def draft(job_id: str, draft_id: str):
     return _doc(job_id, "draft", draft_id)["payload"]
 
 
+@router.post("/jobs/{job_id}/exports/{export_id}/format-draft", status_code=201,
+             dependencies=[Depends(_int_product_route)])
+def export_format_draft(job_id: str, export_id: str, payload: RevisionRequest, request: Request):
+    return format_edits.create_draft(job_id, export_id, payload.revision, request.state.principal, VERSION)
+
+
 @router.put("/jobs/{job_id}/drafts/{draft_id}")
 def update_draft(job_id: str, draft_id: str, payload: CloudDraftUpdate, request: Request):
     content = _content(job_id, payload)
@@ -796,7 +802,8 @@ def update_draft(job_id: str, draft_id: str, payload: CloudDraftUpdate, request:
         raise HTTPException(404, "Función no disponible")
     principal = request.state.principal
     aligned = (word_highlight.load_for_owner(job_id, principal)
-               if is_beta and (payload.options.subtitle_highlight_enabled or payload.style_template) else None)
+               if is_beta and (payload.options.subtitle_highlight_enabled or payload.style_template)
+               and not _doc(job_id, "draft", draft_id)["payload"].get("format_origin") else None)
     with get_engine().begin() as c:
         if is_beta:
             job = repo.beta_document(c, principal, job_id)
@@ -806,6 +813,9 @@ def update_draft(job_id: str, draft_id: str, payload: CloudDraftUpdate, request:
         current = previous["payload"]
         item = {**current, **content, "revision": payload.revision+1, "updated_at": time.time()}
         if is_beta:
+            if current.get("format_origin"):
+                format_edits.validate_update(current, item)
+                format_edits.require_source(c, job, current, principal.workspace_id)
             translation.enforce_unchanged_timing(current, item)
             options, template, logo = caption_styles.resolve(
                 c, principal, payload, content["options"], current["options"],
@@ -823,7 +833,7 @@ def update_draft(job_id: str, draft_id: str, payload: CloudDraftUpdate, request:
             if aligned and not current.get("translation_origin"):
                 word_highlight.attach(item, word_highlight.current(job, aligned, c),
                                       version=word_highlight.selected_version(current))
-            else:
+            elif not current.get("format_origin"):
                 item.pop("word_highlight", None)
             translation.force_static(item)
         repo.update_document(c, job_id, "draft", item, payload.revision)
@@ -844,17 +854,25 @@ def _submit_export(job_id, item, request, *, pilot=False, request_key=None):
             job = repo.beta_document(c, request.state.principal, job_id)
             if item.get("translation_origin"):
                 translation.check_original(job, item, request.state.principal.workspace_id)
+            if item.get("format_origin"):
+                format_edits.require_source(c, job, item, request.state.principal.workspace_id)
         if previous:
             if previous["kind"] != "export" or previous["job_id"] != job_id:
                 raise HTTPException(409, "La clave identifica otra solicitud")
             item = repo.document(job_id, "export", previous["item_id"], c)["payload"]
         else:
+            kind = "export"
             if pilot:
                 repo.admit_beta(c, owner)
-                item["pilot"] = True
+                needs_format_worker = item.get("format_origin") or item.get("options", {}).get("format", "9:16") != "9:16"
+                item["pilot"] = not needs_format_worker
+                if needs_format_worker:
+                    kind = repo.FORMAT_TASK
+                    # Earlier worker images use this marker for the legacy export kind.
+                    item["format_pending"] = True
             item["request_id"] = key
             repo.insert_document(c, job_id, "export", item)
-            repo.enqueue(c, job_id, "export", item["id"])
+            repo.enqueue(c, job_id, kind, item["id"])
             repo.remember_request(c, owner, key, fingerprint, job_id, "export", item["id"])
     return _dispatch(item)
 
@@ -924,6 +942,8 @@ def export_draft(job_id: str, draft_id: str, payload: RevisionRequest, request: 
     if snapshot.get("translation_origin"):
         item.update({key: snapshot[key] for key in ("translation_origin", "audio_language", "subtitle_language")})
         translation.force_static(item)
+    if snapshot.get("format_origin"):
+        item.update(format_edits.export_fields(snapshot))
     pilot = _doc(job_id)["payload"].get("pilot") is True
     key = f"draft-{draft_id}-{payload.revision}" if pilot else None
     return _submit_export(job_id, item, request, pilot=pilot, request_key=key)
@@ -965,7 +985,8 @@ def exports(job_id: str, request: Request):
                       AND payload->>'clip_file'='manual.mp4' AND payload->>'title'='Fragmento manual'
                       AND NOT payload ? 'pilot'
                     """), {"j": job_id})
-        if _needs_dispatch(job_id, "export", items):
+        if (_needs_dispatch(job_id, "export", [item for item in items if not item.get("format_pending")])
+                or _needs_dispatch(job_id, repo.FORMAT_TASK, [item for item in items if item.get("format_pending")])):
             _dispatch({})
     return {"exports": items[:100], "limit": 100, "has_more": len(items) > 100}
 

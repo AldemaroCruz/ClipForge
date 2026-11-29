@@ -97,23 +97,27 @@ def build_filter(options: Presentation, *, video_index: int = 0,
     clock = "" if source_clock else "setpts=PTS-STARTPTS,"
     source_stream = source_label or f"0:{video_index}"
     prefix = f"[{source_stream}]{clock}scale=trunc(iw*sar/2)*2:ih,setsar=1"
-    contain = "scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2"
-    cover = "scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2,crop=1080:1920"
+    width, height = options.dimensions
+    canvas = f"{width}:{height}"
+    contain = f"scale={canvas}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+    cover = f"scale={canvas}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={canvas}"
     if options.framing == "contain":
-        graph = f"{prefix},{contain},pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[framed]"
+        graph = f"{prefix},{contain},pad={canvas}:(ow-iw)/2:(oh-ih)/2:color=black[framed]"
     elif options.framing == "blur":
         graph = (f"{prefix},split=2[bg][fg];[bg]{cover},gblur=sigma=30:steps=2[back];"
                  f"[fg]{contain}[front];[back][front]overlay=(W-w)/2:(H-h)/2:shortest=1[framed]")
     else:
         z, x, y = options.crop_zoom, options.crop_x, options.crop_y
-        crop = (f"crop=w='trunc(min(iw,ih*9/16)/{z:.6f}/2)*2':"
-                f"h='trunc(min(ih,iw*16/9)/{z:.6f}/2)*2':"
+        ratio_w, ratio_h = options.format.split(":")
+        crop = (f"crop=w='trunc(min(iw,ih*{ratio_w}/{ratio_h})/{z:.6f}/2)*2':"
+                f"h='trunc(min(ih,iw*{ratio_h}/{ratio_w})/{z:.6f}/2)*2':"
                 f"x='trunc((iw-ow)*{x:.6f}/2)*2':y='trunc((ih-oh)*{y:.6f}/2)*2'")
-        graph = f"{prefix},{crop},scale=1080:1920[framed]"
+        graph = f"{prefix},{crop},scale={canvas}[framed]"
     framed = "framed"
     if logo is not None:
-        box = round(1080 * logo.size / 100)
-        margin = round(1080 * logo.margin / 100)
+        short_edge = min(width, height)
+        box = round(short_edge * logo.size / 100)
+        margin = round(short_edge * logo.margin / 100)
         vertical, horizontal = logo.position.split("-")
         x = f"W-w-{margin}" if horizontal == "right" else str(margin)
         y = f"H-h-{margin}" if vertical == "bottom" else str(margin)
@@ -176,11 +180,14 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
                 threads: int = 2, runner: Callable[..., None] = run_ffmpeg,
                 pilot: bool = False, logo: LogoPlacement | None = None,
                 logo_path: Path | None = None, word_highlight: dict | None = None,
-                kept: tuple[tuple[int, int], ...] | None = None) -> bool:
+                kept: tuple[tuple[int, int], ...] | None = None,
+                approved_audio: Path | None = None) -> bool:
     if not 0 < end - start <= 60.001:
         raise ValueError("La duración de exportación debe ser mayor que 0 y no superar 60 segundos.")
     if (logo is None) != (logo_path is None):
         raise ValueError("La composición del logo requiere su imagen y sus ajustes.")
+    if approved_audio is not None and (not pilot or approved_audio.resolve() == output.resolve()):
+        raise ValueError("El audio aprobado requiere el reloj del piloto y una salida distinta.")
     logo_input = []
     if logo_path is not None:
         logo_input = ["-protocol_whitelist", "file,pipe", "-f", "png_pipe", "-i", logo_path.resolve()]
@@ -205,6 +212,10 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
         # frame duration, including for the final frame of the last segment.
         video_clock = ["-r:v", str(CUT_FRAME_RATE), "-fps_mode:v", "cfr"]
     audio_output = ["-map", "[cutaudio]"] if cut_graph else ["-map", "0:a:0", "-af", audio_clock]
+    audio_encode = ["-c:a", "aac"]
+    if approved_audio is not None:
+        audio_output, audio_encode = [], []
+        encoding_limits = ["-maxrate", "2200k", "-bufsize", "4400k"]
     cues = validate_cues(cues, duration)
     if options.burn_subtitles and not cues:
         raise ValueError("No hay subtítulos para incrustar. Agrega texto o desactiva esa opción.")
@@ -221,9 +232,16 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
                         color=options.subtitle_color, position=options.subtitle_position,
                         margin_v=options.subtitle_margin_v, outline=options.subtitle_outline,
                         outline_color=options.subtitle_outline_color,
-                        shadow=options.subtitle_shadow, **highlight)
+                        shadow=options.subtitle_shadow, output_format=options.format, **highlight)
         ass.write_text(script, encoding="utf-8")
         target = folder / "clip.mp4"
+        generated = target if approved_audio is None else folder / "video.mp4"
+        # The existing E03 concat uses both original streams to preserve seam
+        # clocks. Only its video reaches the intermediate MP4 on an audio copy.
+        discard_original_audio = (
+            ["-map", "[cutaudio]", "-c:a", "pcm_s16le", "-f", "null", "-"]
+            if approved_audio is not None and cut_graph else []
+        )
         presentation_graph = build_filter(options, video_index=video_index, ass_path=ass,
                                           source_clock=pilot, logo=logo, source_label="cutvideo" if cut_graph else None)
         runner(
@@ -233,9 +251,13 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
             "-filter_complex", f"{cut_graph};{presentation_graph}" if cut_graph else presentation_graph,
             "-map", "[outv]", *audio_output, *video_clock,
             "-c:v", "libx264", "-threads", max(1, threads), "-preset", "veryfast",
-            "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", *encoding_limits,
-            "-movflags", "+faststart", target,
+            "-crf", "26", "-pix_fmt", "yuv420p", *audio_encode, *encoding_limits,
+            "-movflags", "+faststart", generated, *discard_original_audio,
         )
+        if approved_audio is not None:
+            from .audio_review import copy_approved_audio
+
+            copy_approved_audio(generated, approved_audio, target, folder / "tracks.json", runner)
         if not target.is_file() or target.stat().st_size == 0:
             raise RuntimeError("FFmpeg no generó un archivo de video válido.")
         for suffix, text in ((".srt", to_srt(cues)), (".vtt", to_vtt(cues))):
