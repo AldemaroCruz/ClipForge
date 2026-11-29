@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .logo_placement import LogoPlacement
-from .presentation import Presentation
+from .presentation import DEFAULT_OUTPUT_FORMAT, Presentation
 from .media_binaries import resolve_media_binary
 from .subtitles import to_ass, to_srt, to_vtt, validate_cues
 
@@ -225,14 +225,16 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
     with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as directory:
         folder = Path(directory)
         ass = folder / "captions.ass"
-        highlight = {}
+        ass_options = {}
+        if options.format != DEFAULT_OUTPUT_FORMAT:
+            ass_options["output_format"] = options.format
         if options.subtitle_highlight_enabled and word_highlight:
-            highlight = {"highlight_color": options.subtitle_highlight_color, "word_highlight": word_highlight}
+            ass_options.update(highlight_color=options.subtitle_highlight_color, word_highlight=word_highlight)
         script = to_ass(cues, font_size=options.subtitle_font_size,
                         color=options.subtitle_color, position=options.subtitle_position,
                         margin_v=options.subtitle_margin_v, outline=options.subtitle_outline,
                         outline_color=options.subtitle_outline_color,
-                        shadow=options.subtitle_shadow, output_format=options.format, **highlight)
+                        shadow=options.subtitle_shadow, **ass_options)
         ass.write_text(script, encoding="utf-8")
         target = folder / "clip.mp4"
         generated = target if approved_audio is None else folder / "video.mp4"
