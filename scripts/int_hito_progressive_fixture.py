@@ -19,9 +19,8 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.auth_db import get_engine
-from app.cloud import project_deletion, repository as repo, storage, worker
+from app.cloud import dispatch, project_deletion, repository as repo, storage, worker
 from app.cloud.caption_color_fixture import MAX_ORIGINAL, _locked_job
-from app.cloud.config import BETA_WORKER_CONCURRENCY
 from app.cloud.translation_fixture import protected_execution
 from app.cloud.worker_measurements import CLAIM_ENV, ENTRY_ENV, SAMPLE_INTERVAL_SECONDS, TASK_ORDINAL_ENV
 from app.cloud.worker_reuse import BETA_CLAIM_LOCK
@@ -105,20 +104,24 @@ def claim_fixture(args, original, kind):
         if storage.beta_original_metadata(name) != original:
             raise ValueError("The verified synthetic source generation changed")
         connection.execute(text("SELECT pg_advisory_xact_lock(:i)"), {"i": BETA_CLAIM_LOCK})
-        live, queued = connection.execute(text("""
-            SELECT count(*) FILTER (WHERE t.status IN ('running','cancelled')
-                                     AND t.lease_until>clock_timestamp()),
-                   count(*) FILTER (WHERE t.status='queued' AND p.deletion_started_at IS NULL)
-            FROM cloud_tasks t JOIN auth_projects p ON p.id=t.job_id
-            """)).one()
-        if live >= BETA_WORKER_CONCURRENCY or queued:
-            raise FixtureCapacity("The protected fixture must wait for an available slot")
+        live = connection.execute(text("""
+            SELECT EXISTS(SELECT 1 FROM cloud_tasks
+            WHERE status IN ('running','cancelled') AND lease_until>clock_timestamp())
+            """)).scalar_one()
+        if live:
+            raise FixtureCapacity("live_worker_lease")
         try:
             repo.admit_beta(connection, args.owner, current_job=args.project)
         except HTTPException as error:
             if error.status_code == 429:
-                raise FixtureCapacity("The pilot reservation queue is full") from None
+                raise FixtureCapacity("pilot_admission_full") from None
             raise
+        # Compare cold claims and give ordinary work priority while holding
+        # the admission lock. Each image's native dispatch snapshot also
+        # tracks reserved starts and excludes work it cannot run yet.
+        pending, reused, snapshot = dispatch._pending(connection, beta=True, cleanup_only=False)
+        if pending or reused or snapshot["reserved_or_running"]:
+            raise FixtureCapacity("pilot_dispatch_pending")
         item = doc["payload"]
         item["status"] = "queued"
         if kind != "process":
@@ -295,6 +298,10 @@ def command(argv=None):
 if __name__ == "__main__":
     try:
         raise SystemExit(command())
+    except FixtureCapacity as exc:
+        print(json.dumps({"event": "progressive_fixture_error", "error_type": type(exc).__name__,
+                          "capacity_reason": str(exc)}), flush=True)
+        raise SystemExit(1) from None
     except (Exception, FixtureInterrupted, KeyboardInterrupt) as exc:
         print(json.dumps({"event": "progressive_fixture_error", "error_type": type(exc).__name__}), flush=True)
         raise SystemExit(1) from None

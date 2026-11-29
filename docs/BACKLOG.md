@@ -147,6 +147,8 @@ La comparación protegida usa el mismo original moderado y cuenta los tiempos de
 
 En INT, el intento 2 de `46265340775` reprodujo y descargó el primer clip con otros dos pendientes. Confirmó que el editor y la selección del ZIP sobrevivían al siguiente resultado. La comparación reveló dos transcripciones y rangos diferentes sobre el mismo original. El intento revirtió a C05 y verificó la eliminación lógica de los dos proyectos y la desactivación de las tres cuentas sintéticas. Se conservan el `/25` y la ventana de 12 s. [Recibos, capturas y ZIP del intento](https://github.com/AldemaroCruz/ClipForge/actions/runs/46265340775/artifacts/15315831610)
 
+La corrida `46275813341` agotó dos minutos de espera de capacidad en la referencia C05 antes de promover. Cloud Run registraba cero ejecuciones activas antes de iniciar la referencia. El cierre verificó un proyecto eliminado lógicamente y tres cuentas sintéticas desactivadas. Para comparar el render con ambos workers en frío, el fixture consulta la misma cola que usa cada revisión para despachar y espera si hay leases vigentes o trabajo elegible o reservado. La admisión existente sigue aplicando sus cupos. Si se agota el plazo, el recibo identifica la condición que seguía bloqueando. [Evidencia de la referencia y limpieza](https://github.com/AldemaroCruz/ClipForge/actions/runs/46275813341/artifacts/15316162545)
+
 ## Primer incremento recomendado
 
 **CF-001 a CF-005**, manteniendo una tarea principal en curso. CF-006 puede trabajarse como diseño y presupuesto, sin crear recursos. Después de validar CF-001/002/003/004, promover el hito v0.4.2 y comenzar el piloto privado.
