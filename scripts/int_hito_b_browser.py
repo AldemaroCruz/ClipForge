@@ -1347,7 +1347,7 @@ def main():
     e03_modes = {"e03-prepare", "e03", "e03-cleanup"}
     e04_modes = {"e04-prepare", "e04", "e04-cleanup"}
     e04_worker_modes = {"e04-worker-cold", "e04-worker-reuse"}
-    c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup"}
+    c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup", "c05-formats-recover-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
                                          *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes
                                                  | e02_modes | e03_modes | e04_modes | e04_worker_modes | c05_formats_modes)])
@@ -1356,6 +1356,7 @@ def main():
     parser.add_argument("--api-revision", required=True)
     parser.add_argument("--video", type=Path)
     parser.add_argument("--c05-vertical-video", type=Path)
+    parser.add_argument("--c05-cleanup-evidence", type=Path)
     parser.add_argument("--d01-provider-evidence", type=Path)
     parser.add_argument("--e02-provider-evidence", type=Path)
     parser.add_argument("--editorial-model", default="")
@@ -1398,6 +1399,8 @@ def main():
             require(args.c05_vertical_video.is_absolute() and args.c05_vertical_video.is_file()
                     and not args.c05_vertical_video.is_symlink() and args.c05_vertical_video.name == "pauses.mp4",
                     "c05_vertical_fixture_reference")
+        require((args.mode == "c05-formats-recover-cleanup") == (args.c05_cleanup_evidence is not None),
+                "c05_cleanup_evidence_argument")
         require((args.mode in e04_worker_modes | {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
                                "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02",
                                "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats"}
@@ -1406,7 +1409,7 @@ def main():
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
                                "caption-color", "caption-color-cleanup", "d01", "d01-cleanup", "d02-cleanup",
                                "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup", "e04-cleanup",
-                               "c05-formats-cleanup"}
+                               "c05-formats-cleanup", "c05-formats-recover-cleanup"}
                  and args.video is None), "fixture_argument")
         admin = shared_http.validate_admin(json.loads(os.environ.pop("INT_BOOTSTRAP_ADMIN_JSON", "")))
         from playwright.sync_api import sync_playwright
@@ -1478,6 +1481,9 @@ def main():
                     from scripts import int_hito_e04_browser as e04
                     action = {"e04-prepare": e04.prepare, "e04": e04.acceptance, "e04-cleanup": e04.cleanup}[args.mode]
                     action(browser, args, admin, report)
+                elif args.mode == "c05-formats-recover-cleanup":
+                    from scripts.int_hito_c05_cleanup import recover
+                    recover(browser, args, admin, report)
                 elif args.mode in c05_formats_modes:
                     from scripts import int_hito_c05_formats_browser as c05
                     action = {"c05-formats-prepare": c05.prepare, "c05-formats": c05.acceptance,

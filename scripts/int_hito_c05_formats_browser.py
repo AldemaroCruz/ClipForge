@@ -399,10 +399,17 @@ def verify_caption_and_logo(vertical, paused, folders):
 
 
 def verify_idempotence(scene):
-    replay = portal.browser_post(scene["page"], route(scene, scene["draft"], "/exports"),
-                                 {"revision": scene["draft"]["revision"]}, key=scene["approval_key"])
-    portal.require(replay["status"] == 202 and replay["body"]["id"] == scene["completed"]["id"]
-                   and replay["body"]["processing_receipt"] == scene["completed"]["processing_receipt"],
+    page, draft, completed = scene["page"], scene["draft"], scene["completed"]
+    replay = portal.browser_post(page, route(scene, draft, "/exports"),
+                                 {"revision": draft["revision"]}, key=scene["approval_key"])
+    portal.require(replay["status"] == 202 and replay["id"] == completed["id"],
+                   "c05_approved_retry_returns_the_same_export_id")
+    exports = d01.get_json(page, f'/jobs/{scene["job"]}/exports')["exports"]
+    matches = [item for item in exports if (item.get("draft_id"), item.get("draft_revision"))
+               == (draft["id"], draft["revision"])]
+    portal.require(len(matches) == 1 and matches[0]["id"] == completed["id"]
+                   and matches[0]["archive_selection"] == completed["archive_selection"]
+                   and matches[0]["processing_receipt"] == completed["processing_receipt"],
                    "c05_approved_retry_reuses_the_exact_finished_artifact")
 
 
@@ -524,6 +531,7 @@ def acceptance(browser, args, admin, report):
         for index, (scene, folder) in enumerate(zip(scenes, folders, strict=True), start=1):
             report["step"] = f"c05_creator_{index}_verify_individual_media"
             scene["download"] = verify_render(scene, folder, evidence, report, f"creator-{index}")
+            report["step"] = f"c05_creator_{index}_verify_same_export_after_retry"
             verify_idempotence(scene)
         report["step"] = "c05_native_caption_logo_and_fit_witnesses"
         report["visual_witnesses"] = verify_caption_and_logo(vertical, paused, folders)

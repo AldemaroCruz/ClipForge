@@ -219,9 +219,21 @@ restore_previous() {
     if [[ "$keep_public" == false ]]; then
         run services update "$frontend" --no-invoker-iam-check || return
     fi
-    curl --silent --fail --max-time 15 --retry 3 "$public/health" | jq -e '.status == "ok"' >/dev/null || return
-    curl --silent --fail --max-time 15 "$public/environment" |
-        jq -e --arg version "$version" '.revision == $version' >/dev/null
+    wait_for_public_revision "$version"
+}
+
+wait_for_public_revision() {
+    local version="$1" deadline=$((SECONDS + 1200))
+    while (( SECONDS < deadline )); do
+        if curl --silent --fail --max-time 10 "$public/health" | jq -e '.status == "ok"' >/dev/null &&
+            curl --silent --fail --max-time 10 "$public/environment" |
+                jq -e --arg version "$version" '.revision == $version' >/dev/null; then
+            return 0
+        fi
+        sleep 12
+    done
+    printf '%s\n' 'The prior revision did not become healthy after restoring traffic.' >&2
+    return 1
 }
 
 create_voice_fixture() {
@@ -667,12 +679,6 @@ set_worker_reuse() {
     [[ "$(worker_reuse_seconds)" == "$wanted" ]]
 }
 
-c05_worker_evidence() {
-    local access
-    access="$(timeout 20s gcloud auth print-access-token --quiet 2>"$DELIVERY_DIR/c05-worker-metadata-auth.err")" || access=""
-    printf '%s\n' "$access" | python -m scripts.int_hito_e04_worker "$@" --access-token-stdin --commit "$GITHUB_SHA"
-}
-
 c05_formats_acceptance() {
     local previous="$reports/previous-live.json" state="$DELIVERY_DIR/browser-private.json"
     local audio="$DELIVERY_DIR/chapter.mp3" video="$DELIVERY_DIR/pauses.mp4" vertical="$DELIVERY_DIR/vertical/pauses.mp4"
@@ -681,6 +687,11 @@ c05_formats_acceptance() {
     local horizontal_sha vertical_sha owner job source_sha pid row seed_failed=0
     local -a seeds pids=()
     verify_focused_baseline c05-formats "$INT_C05_FORMATS_ACCEPTANCE"
+    jq -e '.worker_trial.status == "passed" and .worker_trial.comparison.warm_window_effect_verified
+           and .worker_trial.comparison.expiry.verified' "$INT_C05_FORMATS_ACCEPTANCE" >/dev/null
+    browser_on_rollout "$previous" c05-formats-recover-cleanup \
+        --c05-cleanup-evidence "$DELIVERY_DIR/c05-formats-trial/browser-c05-formats-prepare.json"
+    cp config/int-c05-worker-audit.json "$reports/c05-reuse-reconciled.json"
     download_natural_fixture "$audio" "$reference" "$digest"
     python -m app.pause_fixture "$audio" "$video"
     mkdir "$DELIVERY_DIR/vertical"
@@ -711,22 +722,15 @@ c05_formats_acceptance() {
     capture_rollout after
     capture_migrator_profile "$reports/c05-formats-active-migrator.json" "$reports/after-rollout.json"
     [[ "$(worker_reuse_seconds)" == 0 ]]
-    c05_worker_evidence inventory --report "$reports/c05-reuse-before-cold.json"
-    if browser_acceptance e04-worker-cold --video "$video"; then
-        set_worker_reuse 12
-        c05_worker_evidence inventory --report "$reports/c05-reuse-before-warm.json"
-        if ! browser_acceptance e04-worker-reuse --video "$video"; then
-            printf '%s\n' 'The scoped reuse browser comparison was incomplete.' >&2
-            set_worker_reuse 0
-        fi
-    fi
+    # The immutable trial was completed against the same application and infrastructure sources.
+    # The existing recovery pins restore 0 s if the protected browser acceptance fails.
+    set_worker_reuse 12
     browser_acceptance c05-formats --video "$video" --c05-vertical-video "$vertical"
-    c05_worker_evidence collect --cold "$reports/browser-e04-worker-cold.json" \
-        --reuse "$reports/browser-e04-worker-reuse.json" --cold-inventory "$reports/c05-reuse-before-cold.json" \
-        --reuse-inventory "$reports/c05-reuse-before-warm.json" --historical-audit config/int-e04-worker-audit.json \
-        --report "$reports/c05-reuse-result.json"
-    # Keep the verified default until the measured pilot passes its separate release gate.
-    set_worker_reuse 0
+    jq -e --arg commit "$GITHUB_SHA" '
+        .commit == $commit and .status == "passed" and
+        any(.checks[]; .name == "c05_three_owned_creators_render_real_formats_and_preserve_e01_e02_e03_e04" and .status == "passed")
+    ' "$reports/browser-c05-formats.json" >/dev/null
+    [[ "$(worker_reuse_seconds)" == 12 ]]
     capture_rollout after
     jq --argjson reuse "$(worker_reuse_seconds)" '.worker_configuration += {reuse_seconds:$reuse}' \
         "$reports/after-rollout.json" > "$reports/c05-formats-active-worker.json"

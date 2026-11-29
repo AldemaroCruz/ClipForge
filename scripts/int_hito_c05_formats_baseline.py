@@ -24,6 +24,35 @@ REGISTRY = "us-central1-docker.pkg.dev/clipforgebeta2/clipforge-int/"
 WEB = REGISTRY + "beta-web@sha256:c234c81a12d6d11c83c4a0ded98c9cdce6f355fe682c837c7b25a530cc2897b9"
 WORKER = REGISTRY + "beta-worker@sha256:cbc302240935f548412745bfbc473555b9452e9805da5eeaa159e2b15135856c"
 REVISIONS = {"frontend": "clipforge-int-beta-00079-qhm", "api": "clipforge-int-beta-api-00080-sml"}
+TRIAL = "e8307db2f74e26ddf0e251ffbf3c04e63d05f231"
+TRIAL_FILES = {
+    "browser-e04-worker-cold.json": "18bd81162ec4e307a50b0399918cc7c4e359009b00b7f067a6abab409ded7ee2",
+    "browser-e04-worker-reuse.json": "b6e60abb074e07c646ba5e87a870c5ec2cab0a974b1818c13e44994ef96682bc",
+    "c05-reuse-before-cold.json": "3f0e93a1be3a6ed76f99204649e101dc3a380db0fdaff15e8f404e43bb2abd96",
+    "c05-reuse-before-warm.json": "fb7f83520673afbcb155c35b09db93318390eeddb68d0fecd4d331a979438608",
+}
+TRIAL_SOURCE = {
+    "github_run_id": 46212127633, "artifact_id": 15290762490, "artifact_name": "hito-b-int-46212127633-1",
+    "artifact_sha256": "ebcaaaf312515ca1bd64f56a06cd994acdb46816170569d2d239f0052dd8c6fc",
+    "raw_reports_sha256": TRIAL_FILES,
+    "admin_collector_sha256": "23c5055cbf39f962d97aff157af9faff0968083d28fc08e921a94ecf05a7a794",
+}
+TRIAL_AUDIT_SHA256 = "4aae9cc6c1a4a20c15768fab069fd7931dcba11e18805c1b6cc51c41aff815be"
+
+
+def verify_trial(root):
+    audit = native_report(Path("config"), "int-c05-worker-audit.json", TRIAL_AUDIT_SHA256)
+    cold, warm, inventory_cold, inventory_warm = (native_report(root, name, digest)
+                                                  for name, digest in TRIAL_FILES.items())
+    if (audit["schema"] != "clipforge-int-worker-comparison-2" or audit["commit"] != TRIAL
+            or audit["source"] != TRIAL_SOURCE or audit["promotion"]["status"] != "ready_for_release_checks"
+            or not audit["comparison"]["warm_window_effect_verified"]
+            or not audit["comparison"]["expiry"]["verified"]
+            or cold["status"] != "passed" or warm["status"] != "passed"
+            or any(row["commit"] != TRIAL for row in (cold, warm, inventory_cold, inventory_warm))):
+        raise ValueError("El ensayo anterior de reutilización no coincide con la auditoría")
+    return {"status": "passed", "commit": TRIAL, "audit_sha256": TRIAL_AUDIT_SHA256,
+            "source": TRIAL_SOURCE, "comparison": audit["comparison"]}
 
 
 def verify(root, commit):
@@ -60,10 +89,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--trial-source", required=True, type=Path)
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
+    result = verify(args.source, args.commit)
+    result["worker_trial"] = verify_trial(args.trial_source)
     with args.receipt.open("x", encoding="utf-8") as output:
-        json.dump(verify(args.source, args.commit), output, indent=2)
+        json.dump(result, output, indent=2)
         output.write("\n")
 
 

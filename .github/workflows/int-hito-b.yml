@@ -1169,14 +1169,17 @@ jobs:
           set -euo pipefail
           test "$OTHER_MODE" = false
           base=5470a5e0a869781499720a04dfe03eb77ad1a5be
+          trial=e8307db2f74e26ddf0e251ffbf3c04e63d05f231
           git merge-base --is-ancestor "$base" HEAD
+          git merge-base --is-ancestor "$trial" HEAD
+          git diff --quiet "$trial" HEAD -- app infra scripts/int_hito_e04_worker.py tests/test_cloud_worker_reuse.py
           git diff --name-only --no-renames -z "$base" HEAD | while IFS= read -r -d '' path; do
             case "$path" in
-              .github/workflows/int-hito-b.yml|Dockerfile.int-beta|config/int-hito-b-bandit-review.json|config/int-e04-worker-audit.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md) ;;
+              .github/workflows/int-hito-b.yml|Dockerfile.int-beta|config/int-hito-b-bandit-review.json|config/int-e04-worker-audit.json|config/int-c05-worker-audit.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md) ;;
               app/audio_review.py|app/int_beta.py|app/int_beta_proxy.py|app/logo_placement.py|app/pause_review.py|app/presentation.py|app/render.py|app/subtitles.py) ;;
               app/cloud/clip_package.py|app/cloud/dispatch.py|app/cloud/format_edits.py|app/cloud/migrate_beta.py|app/cloud/migrate_formats.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/worker.py) ;;
               app/static/beta.css|app/static/beta.html|app/static/editorial.js|app/static/logos.js|app/static/mvp.css|app/static/mvp.js|app/static/publication.js) ;;
-              infra/gcp/int-beta/main.tf|scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_c05_formats_baseline.py|scripts/int_hito_c05_formats_browser.py|scripts/int_hito_e04_worker.py) ;;
+              infra/gcp/int-beta/main.tf|scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_c05_cleanup.py|scripts/int_hito_c05_formats_baseline.py|scripts/int_hito_c05_formats_browser.py|scripts/int_hito_e04_worker.py) ;;
               tests/browser_hito_b_e2e.py|tests/test_c05_media.py|tests/test_cloud_formats.py|tests/test_cloud_worker_reuse.py|tests/test_e04_worker_reuse.py) ;;
               *) printf 'Outside the C05 formats release scope: %s\n' "$path" >&2; exit 1 ;;
             esac
@@ -1185,6 +1188,11 @@ jobs:
               .name == "hito-b-int-46203995220-1-short" and .expired == false
               and .digest == "sha256:a6b68a5cc87c29b29e685ad7883845db48e1f434a0fc012151e60026c48f6782"
               and .workflow_run.id == 46203995220 and .workflow_run.head_sha == "a38a5a36969dd4fc187a3582a8049b1fbc338194"
+            ' >/dev/null
+          gh api repos/AldemaroCruz/ClipForge/actions/artifacts/15290762490 | jq -e --arg trial "$trial" '
+              .name == "hito-b-int-46212127633-1" and .expired == false
+              and .digest == "sha256:ebcaaaf312515ca1bd64f56a06cd994acdb46816170569d2d239f0052dd8c6fc"
+              and .workflow_run.id == 46212127633 and .workflow_run.head_sha == $trial
             ' >/dev/null
 
       - name: Download the verified E04 acceptance and runtime references
@@ -1197,6 +1205,16 @@ jobs:
           path: ${{ env.DELIVERY_DIR }}/c05-formats-baseline
           merge-multiple: true
 
+      - name: Download the exact completed worker trial and synthetic recovery checkpoint
+        if: inputs.focused_c05_formats
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46212127633
+          artifact-ids: 15290762490
+          path: ${{ env.DELIVERY_DIR }}/c05-formats-trial
+          merge-multiple: true
+
       - name: Validate E04 recovery evidence before OIDC
         if: inputs.focused_c05_formats
         shell: bash
@@ -1204,7 +1222,9 @@ jobs:
           set -euo pipefail
           umask 077
           receipt="$DELIVERY_DIR/reports/c05-formats-baseline.json"
-          python -m scripts.int_hito_c05_formats_baseline --source "$DELIVERY_DIR/c05-formats-baseline" --commit "$GITHUB_SHA" --receipt "$receipt"
+          python -m scripts.int_hito_c05_formats_baseline --source "$DELIVERY_DIR/c05-formats-baseline" \
+            --trial-source "$DELIVERY_DIR/c05-formats-trial" --commit "$GITHUB_SHA" --receipt "$receipt"
+          chmod 600 "$DELIVERY_DIR/c05-formats-trial/browser-c05-formats-prepare.json"
           jq -e --arg model "$INT_EDITORIAL_OPENAI_MODEL" --arg version "$INT_EDITORIAL_OPENAI_KEY_VERSION" '
               .baseline.editorial.model == $model and .baseline.editorial.key_version == $version
             ' "$receipt" >/dev/null
@@ -1481,6 +1501,10 @@ jobs:
             ${{ env.DELIVERY_DIR }}/reports/c05-formats-*.png
             ${{ env.DELIVERY_DIR }}/reports/c05-formats-*.mp4
             ${{ env.DELIVERY_DIR }}/reports/c05-formats-*.zip
+            ${{ env.DELIVERY_DIR }}/reports/c05-preview-*.png
+            ${{ env.DELIVERY_DIR }}/reports/c05-*.mp4
+            ${{ env.DELIVERY_DIR }}/reports/c05-*.zip
+            ${{ env.DELIVERY_DIR }}/reports/c05-zip.png
             ${{ env.DELIVERY_DIR }}/reports/c05-reuse-*.json
           if-no-files-found: error
 
@@ -1573,6 +1597,12 @@ jobs:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh capacity-cleanup
 
+      - name: Remove only the projects and accounts prepared for C05 formats
+        if: ${{ always() && inputs.focused_c05_formats && steps.acceptance_open.outcome != 'skipped' }}
+        env:
+          INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
+        run: bash scripts/deploy_int_beta.sh c05-formats-cleanup
+
       - name: Restore the previous INT components after a failed acceptance
         if: ${{ always() && !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && (failure() || cancelled()) && (steps.acceptance_open.outcome == 'success' || steps.acceptance_open.outcome == 'failure' || steps.acceptance_open.outcome == 'cancelled' || ((inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats) && steps.deploy_prepare.outcome == 'success')) }}
         run: bash scripts/deploy_int_beta.sh rollback
@@ -1624,12 +1654,6 @@ jobs:
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh e04-cleanup
-
-      - name: Remove only the projects and accounts prepared for C05 formats
-        if: ${{ always() && inputs.focused_c05_formats && steps.acceptance_open.outcome != 'skipped' }}
-        env:
-          INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
-        run: bash scripts/deploy_int_beta.sh c05-formats-cleanup
 
       - name: Record the accepted services, worker, and matched fixture
         id: worker_benchmark_prepare
