@@ -27,7 +27,7 @@ SCRATCH_PREFIX = "clipforge-worker-"
 SAMPLE_INTERVAL_SECONDS = 2
 CGROUP = Path("/sys/fs/cgroup")
 PROC = Path("/proc")
-STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection",
+STAGES = {"prepare", "download", "probe", "validation", "model_load", "transcription", "selection", "tracking",
           "analyze", "render", "audio_processing", "publish"}
 
 

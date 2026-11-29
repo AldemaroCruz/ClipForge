@@ -125,6 +125,8 @@ def export_format(item):
 def export_stem(item):
     ratio = export_format(item)["ratio"]
     identity = item.get("id", "")
+    if item.get("person_follow_origin") and isinstance(identity, str) and DOCUMENT_ID.fullmatch(identity):
+        return f"seguimiento_{identity}"
     if (ratio != "9:16" or item.get("format_origin")) and isinstance(identity, str) and DOCUMENT_ID.fullmatch(identity):
         return f"formato_{ratio.replace(':', 'x')}_{identity}"
     return audio_stem(item) or pause_stem(item) or translated_stem(item)
@@ -135,7 +137,9 @@ def _completed_export(document):
     if item.get("status") != "completed" or item.get("clip_captions") is True:
         return None, {}
     draft_id = item.get("draft_id")
-    if item.get("pilot") is True and audio_stem(item):
+    if item.get("pilot") is True and item.get("person_follow_origin"):
+        kind = "person_follow"
+    elif item.get("pilot") is True and audio_stem(item):
         kind = "audio"
     elif item.get("pilot") is True and item.get("format_origin"):
         kind = "format"
@@ -165,7 +169,9 @@ def export_selection(document, job_id, workspace_id):
     except HTTPException:
         return {}
     result = {"archive_selection": f"export:{export_id}:{document['revision']}", "archive_files": list(objects)}
-    if audio_stem(document["payload"]):
+    if document["payload"].get("person_follow_origin"):
+        result["archive_kind"] = "person_follow"
+    elif audio_stem(document["payload"]):
         result["archive_kind"] = "audio"
     elif document["payload"].get("format_origin"):
         result["archive_kind"] = "format"
@@ -239,6 +245,8 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                     entry["audio"] = {key: audio[key] for key in ("edit_id", "source", "settings", "profile")}
                 if formatted := payload.get("format_origin"):
                     entry["format_source"] = formatted
+                if followed := payload.get("person_follow_origin"):
+                    entry["person_follow"] = followed
                 export_provenance.append(entry)
             folder = ""
             text_content = None

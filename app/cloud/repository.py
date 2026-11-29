@@ -186,7 +186,7 @@ def admit_beta(c, owner, current_job="", *, caption_job="", after_process=""):
           FROM cloud_documents d JOIN auth_projects p ON p.id=d.job_id
           JOIN auth_users u ON u.id=p.owner_id
           WHERE d.kind IN ('job','export','selection','alignment','publication_ai','translation_ai',
-                           'pause_analysis','pause_render','audio_render')
+                           'pause_analysis','pause_render','audio_render','person_follow')
             AND (d.payload->'pilot'=CAST('true' AS jsonb)
                  OR (d.kind='export' AND d.payload->'format_pending'=CAST('true' AS jsonb)))
             AND p.deletion_started_at IS NULL AND d.job_id<>:j
@@ -463,10 +463,10 @@ def finish_task(task, payload, manifest):
         payload.update(pilot=True)
         payload.pop("format_pending", None)
     if kind not in {"selection", "alignment", "publication_ai", "translation_ai", "pause_analysis", "pause_render",
-                    "audio_render"}:
+                    "audio_render", "person_follow"}:
         public_beta_failure(payload)
     with get_engine().begin() as c:
-        if kind in {"alignment", "pause_analysis", "pause_render", "audio_render"} or task["kind"] == FORMAT_TASK:
+        if kind in {"alignment", "pause_analysis", "pause_render", "audio_render", "person_follow"} or task["kind"] == FORMAT_TASK:
             # Deletion takes the project lock before fencing all of its tasks.
             project = c.execute(text("""
                 SELECT id FROM auth_projects WHERE id=:j AND deletion_started_at IS NULL FOR UPDATE
@@ -507,6 +507,10 @@ def mark_crashed(task):
             failure(item, "WORKER_INTERRUPTED")
         elif kind == "audio_render":
             from .audio_edits import failure
+
+            failure(item, "WORKER_INTERRUPTED")
+        elif kind == "person_follow":
+            from .person_follow import failure
 
             failure(item, "WORKER_INTERRUPTED")
         elif kind == "alignment":

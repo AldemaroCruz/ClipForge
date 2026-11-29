@@ -506,20 +506,23 @@
     return label + " " + format + " · " + width + " × " + height;
   }
 
+  async function openFormat(id, sourceId, revision) {
+    if (view?.id !== id || !idPattern.test(sourceId) || !Number.isSafeInteger(revision) || revision < 1) return;
+    try {
+      const opened = await openNewDraft(id, state =>
+        request(state, "/exports/" + sourceId + "/format-draft", auth.payload({revision})));
+      if (opened) el("format").focus({preventScroll: true});
+    } catch {
+      // The editor reports the request error in its status region.
+    }
+  }
+
   function formatButton(id, item) {
     const [kind, sourceId, rawRevision] = item.archive_selection?.split(":") || [];
     const revision = Number(rawRevision);
     if (view?.id !== id || item.status !== "completed" || kind !== "export" || sourceId !== item.id || !idPattern.test(sourceId)
       || !Number.isSafeInteger(revision) || revision < 1) return null;
-    const action = button("Cambiar formato", async () => {
-      try {
-        const opened = await openNewDraft(id, state =>
-          request(state, "/exports/" + sourceId + "/format-draft", auth.payload({revision})));
-        if (opened) el("format").focus({preventScroll: true});
-      } catch {
-        // The editor reports the request error in its status region.
-      }
-    });
+    const action = button("Cambiar formato", () => void openFormat(id, sourceId, revision));
     action.dataset.changeFormat = item.id;
     return action;
   }
@@ -1708,6 +1711,7 @@
       + (item.logo ? " · Con logo" : "")
       + (item.status === "completed" && hasCues && item.options?.burn_subtitles ? " · Subtítulos incrustados" : ""), "muted"));
     if (item.status === "completed") {
+      if (item.person_follow_origin) card.dataset.personFollowVariant = "";
       if (item.audio_origin) {
         card.dataset.audioVariant = "";
         card.append(node("p", "Variante con audio mejorado · revisión fuente " + item.audio_origin.source.revision, "muted"));
@@ -1751,6 +1755,9 @@
       if (audio) links.append(audio);
       const format = formatButton(state.id, item);
       if (format) links.append(format);
+      const follow = window.ClipForgePersonFollow?.button(state.id, item.archive_selection,
+        item.duration ?? item.pause_origin?.plan?.duration ?? (item.end - item.start), item.person_follow_origin, item.id);
+      if (follow) links.append(follow);
       if (!item.format_origin && !item.audio_origin && !item.pause_origin && hasCues && item.archive_selection) {
         const translation = window.ClipForgeTranslation?.button(state.id, {
           kind: "export", id: item.id, revision: Number(item.archive_selection.split(":").at(-1)),
@@ -1789,7 +1796,7 @@
       const result = await request(state, "/exports");
       if (!visible(state)) return;
       const exports = result.exports.filter(item => idPattern.test(item.id)
-        && (item.format_origin || (!window.ClipForgeAudioReview?.isManualVariant(item)
+        && (item.person_follow_origin || item.format_origin || (!window.ClipForgeAudioReview?.isManualVariant(item)
           && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")))));
       window.ClipForgeZip?.syncExports(state.id, "editorial", exports);
       const key = JSON.stringify(exports.map(item => [item.id, item.status, item.options?.format, item.archive_selection, item.archive_files]));
@@ -1933,7 +1940,8 @@
   });
 
   window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft,
-    focusSource, formatButton, formatLabel};
+    focusSource, formatButton, formatLabel, openFormat, cropRectangle,
+    framingProfile: format => Object.hasOwn(profiles, format) ? profiles[format] : null};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
     showCaptionSample, styleControls, fillStyleControls, editorStyle, mountCaptionStyles, mountColorControls, sourceTime,
     mountHighlightControls, mountCaptionHighlight, highlightExportText};

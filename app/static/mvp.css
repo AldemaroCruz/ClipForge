@@ -84,6 +84,52 @@
   outline-offset: -2px;
   box-shadow: 0 0 0 1500px #02081277;
 }
+#person-follow-dialog {
+  width: min(48rem, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100% - 32px);
+  overflow: auto;
+}
+.person-follow-fields {
+  min-width: 0;
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+}
+#person-follow-dialog :is(input[type="number"], input[type="range"], select) {
+  width: 100%;
+  min-width: 0;
+}
+#person-follow-select-area {
+  width: min(100%, var(--person-follow-source-width, 100%));
+}
+#person-follow-select-area[data-reference="true"] {
+  cursor: crosshair;
+  touch-action: none;
+}
+.person-follow-crop, .person-follow-region {
+  position: absolute;
+  pointer-events: none;
+  outline-offset: -2px;
+}
+.person-follow-crop {
+  outline: 2px dashed #a4e3c9;
+}
+.person-follow-region {
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 1px #102037;
+}
+#person-follow-preview {
+  display: block;
+  width: 100%;
+  max-height: min(54vh, 512px);
+  margin-block: 12px;
+  background: #09101e;
+  border-radius: 8px;
+}
+#person-follow-losses li + li {
+  margin-block-start: 8px;
+}
 #mvp-status {
   margin-block: 12px;
 }

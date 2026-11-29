@@ -127,6 +127,16 @@ Este recorrido está disponible en INT desde la entrega CF-032.
 
 Enviá cualquier comentario por escrito por el canal acordado. Indicá qué acción pudiste usar antes de terminar el proyecto y en qué paso encontraste una demora o pérdida de cambios. Las escuchas de D00/D02, E01, E03 y E04 siguen abiertas.
 
+## Seguir una persona en un clip
+
+En los despliegues de INT con F01 habilitado, abrí **Mis trabajos** y elegí **Seguir una persona** en un clip con revisión guardada. Usá **Tiempo de referencia** y **Usar este fotograma**. Dibujá el recuadro sobre una sola persona o ingresá sus cuatro medidas con el teclado.
+
+Elegí 9:16, 1:1 o 16:9, el modo **Recortar**, la posición y el zoom fijo. Si la imagen ya cabe completa, la interfaz avisa que hace falta margen para desplazar el recorte. **Preparar seguimiento** usa un cupo del worker. Si el trabajo tiene clips automáticos pendientes, la preparación espera en la cola.
+
+Reproducí la vista previa completa. Los intervalos marcados indican dónde el encuadre sostuvo la última posición válida o volvió a la composición manual. Para seguir a la persona después de una pérdida prolongada, un cambio de plano o un empalme, elegí otra referencia. También podés aceptar explícitamente los intervalos manuales y guardar el resultado tal como aparece. Antes del fotograma elegido se usa el encuadre manual.
+
+**Guardar y exportar variante** guarda el MP4 que revisaste. Podés reabrirlo, elegir esa revisión para el ZIP, reutilizar sus textos de publicación o volver al encuadre manual. Conservá el link de la variante y los tiempos de cualquier pérdida si compartís feedback por el canal acordado. [Detalles y muestras](INT-F01.md)
+
 ## Base de continuidad y reversión de logos
 
 | Componente | Pin aceptado |

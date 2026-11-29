@@ -24,6 +24,7 @@ from .cloud.migrate_pauses import pause_schema_ready
 from .cloud.migrate_audio_edits import audio_edit_schema_ready
 from .cloud.migrate_formats import formats_schema_ready
 from .cloud.migrate_progressive import progressive_schema_ready
+from .cloud.migrate_person_follow import person_follow_schema_ready
 from .cloud.migrate_word_highlight import caption_highlight_schema_ready
 from .cloud.pilot import router as pilot_router
 from .cloud.router import reconcile_project_cleanups, router as media_router
@@ -93,6 +94,8 @@ media_gets = {
     "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/preview",
     "/jobs/{job_id}/audio-edits", "/jobs/{job_id}/audio-edits/{edit_id}",
     "/jobs/{job_id}/audio-edits/{edit_id}/preview",
+    "/jobs/{job_id}/person-follow", "/jobs/{job_id}/person-follow/{follow_id}",
+    "/jobs/{job_id}/person-follow/{follow_id}/preview",
 }
 media_posts = {
     "/jobs/{job_id}/caption-highlight",
@@ -104,6 +107,7 @@ media_posts = {
     "/jobs/{job_id}/pause-reviews", "/jobs/{job_id}/pause-reviews/{review_id}/renders",
     "/jobs/{job_id}/pause-reviews/{review_id}/renders/{render_id}/approve",
     "/jobs/{job_id}/audio-edits", "/jobs/{job_id}/audio-edits/{edit_id}/approve",
+    "/jobs/{job_id}/person-follow", "/jobs/{job_id}/person-follow/{follow_id}/approve",
     "/jobs/{job_id}/exports/{export_id}/format-draft",
     "/jobs/{job_id}/exports/{export_id}/retry",
     "/jobs/{job_id}/selections/preview", "/jobs/{job_id}/selections",
@@ -168,6 +172,7 @@ def health():
                     and audio_edit_schema_ready(connection)
                     and formats_schema_ready(connection)
                     and progressive_schema_ready(connection)
+                    and person_follow_schema_ready(connection)
                     and database_ready()):
                 return {"status": "ok", "profile": "int-beta"}
     except (SQLAlchemyError, AuthConfigurationError):

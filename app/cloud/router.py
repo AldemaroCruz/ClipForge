@@ -22,10 +22,10 @@ from ..logo_placement import LogoPlacement
 from ..presentation import Presentation, ExportRequest, separate_highlight
 from ..subtitles import SubtitleError, cues_from_segments, to_srt, to_vtt, validate_cues
 from . import audio_edits, caption_styles, clip_captions, clip_package, creator_logos, format_edits, pauses, project_deletion, publication, transcript_selection, translation
-from . import word_highlight
+from . import person_follow, word_highlight
 from . import editorial_selection as selection
 from . import repository as repo
-from .config import beta_enabled
+from .config import beta_enabled, person_follow_enabled
 from . import storage
 from .dispatch import reconcile
 
@@ -51,6 +51,11 @@ class CloudRangeChange(RangeChange):
 def _int_product_route():
     if not beta_enabled():
         raise HTTPException(404, "Función no disponible")
+
+
+def _person_follow_route():
+    if not person_follow_enabled():
+        raise HTTPException(404, "El seguimiento todavía no está disponible.")
 
 
 def _doc(job_id, kind="job", item_id=None):
@@ -468,6 +473,39 @@ def audio_edit_preview(job_id: str, edit_id: str, request: Request):
 @router.post("/jobs/{job_id}/audio-edits/{edit_id}/approve", dependencies=[Depends(_int_product_route)])
 def approve_audio_edit(job_id: str, edit_id: str, request: Request):
     return audio_edits.approve(job_id, edit_id, request.state.principal, VERSION)
+
+
+@router.get("/jobs/{job_id}/person-follow", dependencies=[Depends(_person_follow_route)])
+def person_follow_index(job_id: str, request: Request, response: Response,
+                         selection: str = Query(min_length=1, max_length=128)):
+    response.headers["Cache-Control"] = "no-store"
+    return person_follow.index(job_id, selection, request.state.principal)
+
+
+@router.post("/jobs/{job_id}/person-follow", status_code=202, dependencies=[Depends(_person_follow_route)])
+def person_follow_prepare(job_id: str, payload: person_follow.Prepare, request: Request):
+    item = person_follow.prepare(job_id, payload, request.state.principal)
+    return _dispatch(item) if item["status"] == "queued" else item
+
+
+@router.get("/jobs/{job_id}/person-follow/{follow_id}", dependencies=[Depends(_person_follow_route)])
+def person_follow_status(job_id: str, follow_id: str, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    item = person_follow.read(job_id, follow_id, request.state.principal)
+    if _needs_dispatch(job_id, person_follow.KIND, [item]):
+        _dispatch({})
+    return item
+
+
+@router.get("/jobs/{job_id}/person-follow/{follow_id}/preview", dependencies=[Depends(_person_follow_route)])
+def person_follow_preview(job_id: str, follow_id: str, request: Request):
+    asset = person_follow.preview_asset(job_id, follow_id, request.state.principal)
+    return _stream(asset, request, "seguimiento-previo.mp4", True, chunk_large=True)
+
+
+@router.post("/jobs/{job_id}/person-follow/{follow_id}/approve", dependencies=[Depends(_person_follow_route)])
+def person_follow_approve(job_id: str, follow_id: str, payload: person_follow.Approval, request: Request):
+    return person_follow.approve(job_id, follow_id, payload, request.state.principal, VERSION)
 
 
 @router.put("/jobs/{job_id}/clips/{filename}/captions", status_code=202, dependencies=[Depends(_int_product_route)])

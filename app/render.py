@@ -1,4 +1,5 @@
 """Real FFmpeg presentation pipeline. Original inputs are never overwritten."""
+import math
 import os
 import re
 import selectors
@@ -10,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .cloud.config import BETA_MAX_DIMENSION
 from .logo_placement import LogoPlacement
 from .presentation import DEFAULT_OUTPUT_FORMAT, Presentation
 from .media_binaries import resolve_media_binary
@@ -21,6 +23,7 @@ STDERR_LIMIT = 64 * 1024
 CUT_FRAME_RATE = 30
 CUT_GRID_MS = 100
 CUT_AUDIO_RATE = 48_000
+CROP_SAMPLE_LIMIT = 660
 
 
 def _bounded_ffmpeg(command: list[str], timeout: float) -> tuple[int, str]:
@@ -86,9 +89,53 @@ def _filter_path(path: Path) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
+def _crop_offsets(samples: list[dict], duration: float) -> tuple[str, str]:
+    """Interpolate on the rendered clock while respecting cuts and fallback jumps."""
+    if not isinstance(samples, list) or not 2 <= len(samples) <= CROP_SAMPLE_LIMIT:
+        raise ValueError("Cantidad de muestras de seguimiento inválida.")
+    previous = -1.0
+    for point in samples:
+        if not isinstance(point, dict):
+            raise ValueError("Muestra de seguimiento inválida.")
+        at, x, y = (point.get(key) for key in ("at", "x", "y"))
+        if (type(at) not in {int, float} or not math.isfinite(at) or not 0 <= at <= duration + .001
+                or round(at, 6) <= previous or type(point.get("segment")) is not int
+                or type(point.get("jump")) is not bool or any(
+                    type(value) not in {int, float} or not 0 <= value <= BETA_MAX_DIMENSION
+                    for value in (x, y)
+                )):
+            raise ValueError("Muestra de seguimiento inválida.")
+        previous = round(at, 6)
+    if samples[0]["at"] != 0 or abs(samples[-1]["at"] - duration) > .001:
+        raise ValueError("El seguimiento debe cubrir toda la línea de tiempo.")
+
+    def expression(axis, low, high):
+        # A balanced tree evaluates only one interval on each frame. Its
+        # depth stays bounded even for a minute of sampled positions.
+        if high - low > 1:
+            middle = (low + high) // 2
+            before = expression(axis, low, middle)
+            after = expression(axis, middle, high)
+            return f"if(lt(t,{samples[middle]['at']:.6f}),{before},{after})"
+        left = samples[low]
+        value = f"{left[axis]:.4f}"
+        if high < len(samples):
+            right = samples[high]
+            delta = right[axis] - left[axis]
+            if delta and not right["jump"] and left["segment"] == right["segment"]:
+                velocity = delta / (right["at"] - left["at"])
+                value += f"{velocity:+.6f}*(max(0,t)-{left['at']:.6f})"
+        return value
+
+    horizontal, vertical = (expression(axis, 0, len(samples)) for axis in ("x", "y"))
+    return (f"trunc(clip({horizontal},0,iw-ow)/2)*2",
+            f"trunc(clip({vertical},0,ih-oh)/2)*2")
+
+
 def build_filter(options: Presentation, *, video_index: int = 0,
                  ass_path: Path | None = None, source_clock: bool = False,
-                 logo: LogoPlacement | None = None, source_label: str | None = None) -> str:
+                 logo: LogoPlacement | None = None, source_label: str | None = None,
+                 crop_offsets: tuple[str, str] | None = None) -> str:
     if isinstance(video_index, bool) or not isinstance(video_index, int) or video_index < 0:
         raise ValueError("Índice de pista de video inválido")
     if source_label is not None and not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,24}", source_label):
@@ -108,10 +155,11 @@ def build_filter(options: Presentation, *, video_index: int = 0,
                  f"[fg]{contain}[front];[back][front]overlay=(W-w)/2:(H-h)/2:shortest=1[framed]")
     else:
         z, x, y = options.crop_zoom, options.crop_x, options.crop_y
+        offsets = crop_offsets or (f"trunc((iw-ow)*{x:.6f}/2)*2", f"trunc((ih-oh)*{y:.6f}/2)*2")
         ratio_w, ratio_h = options.format.split(":")
         crop = (f"crop=w='trunc(min(iw,ih*{ratio_w}/{ratio_h})/{z:.6f}/2)*2':"
                 f"h='trunc(min(ih,iw*{ratio_h}/{ratio_w})/{z:.6f}/2)*2':"
-                f"x='trunc((iw-ow)*{x:.6f}/2)*2':y='trunc((ih-oh)*{y:.6f}/2)*2'")
+                f"x='{offsets[0]}':y='{offsets[1]}'")
         graph = f"{prefix},{crop},scale={canvas}[framed]"
     framed = "framed"
     if logo is not None:
@@ -181,13 +229,16 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
                 pilot: bool = False, logo: LogoPlacement | None = None,
                 logo_path: Path | None = None, word_highlight: dict | None = None,
                 kept: tuple[tuple[int, int], ...] | None = None,
-                approved_audio: Path | None = None) -> bool:
+                approved_audio: Path | None = None,
+                crop_trajectory: list[dict] | None = None) -> bool:
     if not 0 < end - start <= 60.001:
         raise ValueError("La duración de exportación debe ser mayor que 0 y no superar 60 segundos.")
     if (logo is None) != (logo_path is None):
         raise ValueError("La composición del logo requiere su imagen y sus ajustes.")
     if approved_audio is not None and (not pilot or approved_audio.resolve() == output.resolve()):
         raise ValueError("El audio aprobado requiere el reloj del piloto y una salida distinta.")
+    if crop_trajectory is not None and (not pilot or options.framing != "crop"):
+        raise ValueError("El seguimiento requiere el recorte y el reloj del piloto.")
     logo_input = []
     if logo_path is not None:
         logo_input = ["-protocol_whitelist", "file,pipe", "-f", "png_pipe", "-i", logo_path.resolve()]
@@ -216,6 +267,7 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
     if approved_audio is not None:
         audio_output, audio_encode = [], []
         encoding_limits = ["-maxrate", "2200k", "-bufsize", "4400k"]
+    crop_offsets = None if crop_trajectory is None else _crop_offsets(crop_trajectory, duration)
     cues = validate_cues(cues, duration)
     if options.burn_subtitles and not cues:
         raise ValueError("No hay subtítulos para incrustar. Agrega texto o desactiva esa opción.")
@@ -245,12 +297,21 @@ def render_clip(source: Path, output: Path, *, start: float, end: float,
             if approved_audio is not None and cut_graph else []
         )
         presentation_graph = build_filter(options, video_index=video_index, ass_path=ass,
-                                          source_clock=pilot, logo=logo, source_label="cutvideo" if cut_graph else None)
+                                          source_clock=pilot, logo=logo, source_label="cutvideo" if cut_graph else None,
+                                          crop_offsets=crop_offsets)
+        graph = f"{cut_graph};{presentation_graph}" if cut_graph else presentation_graph
+        filter_input = ["-filter_complex", graph]
+        if crop_offsets is not None:
+            # Keep a minute-long trajectory out of the operating system's
+            # per-argument size limit. Only the private graph uses this file.
+            filter_script = folder / "framing.ffgraph"
+            filter_script.write_text(graph, encoding="utf-8")
+            filter_input = ["-/filter_complex", filter_script]
         runner(
             "-filter_complex_threads", max(1, threads),
             "-ss", f"{start:.3f}", "-protocol_whitelist", "file,pipe", "-i", source.resolve(),
             *logo_input, "-t", f"{duration:.3f}",
-            "-filter_complex", f"{cut_graph};{presentation_graph}" if cut_graph else presentation_graph,
+            *filter_input,
             "-map", "[outv]", *audio_output, *video_clock,
             "-c:v", "libx264", "-threads", max(1, threads), "-preset", "veryfast",
             "-crf", "26", "-pix_fmt", "yuv420p", *audio_encode, *encoding_limits,

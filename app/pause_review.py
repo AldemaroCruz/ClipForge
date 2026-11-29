@@ -303,7 +303,7 @@ def remap_subtitles(cues, plan, *, word_highlight=None, translated=False):
 
 
 def render_plan(source, output, *, plan, options, cues, video_index, logo=None, logo_path=None, word_highlight=None,
-                approved_audio=None):
+                approved_audio=None, crop_trajectory=None):
     """Encode the chosen plan once from the clean, generation-pinned original."""
     plan = _canonical_plan(plan)
     start_ms = _ms(plan["start"])
@@ -311,4 +311,5 @@ def render_plan(source, output, *, plan, options, cues, video_index, logo=None, 
                  for row in plan["kept"]) if plan["removed"] else None
     return render_clip(source, output, start=plan["start"], end=plan["end"], options=options, cues=cues,
                        video_index=video_index, pilot=True, logo=logo, logo_path=logo_path,
-                       word_highlight=word_highlight, kept=kept, approved_audio=approved_audio)
+                       word_highlight=word_highlight, kept=kept, approved_audio=approved_audio,
+                       crop_trajectory=crop_trajectory)

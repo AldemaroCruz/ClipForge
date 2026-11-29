@@ -506,6 +506,7 @@ async function initBeta() {
     window.ClipForgeTranslation?.selectProject(zipProject || null);
     window.ClipForgePauses?.selectProject(zipProject || null);
     window.ClipForgeAudioReview?.selectProject(zipProject || null);
+    window.ClipForgePersonFollow?.selectProject(zipProject || null);
     window.ClipForgeMvp?.selectJob(job, clips.length > 0);
     window.ClipForgeEditorial?.selectJob(job, clips.length > 0);
     window.ClipForgeTranscript?.selectJob(job);
@@ -611,6 +612,8 @@ async function initBeta() {
         start: clip.start, end: clip.end,
       });
       if (pause) actions.append(pause);
+      const follow = window.ClipForgePersonFollow?.button(selectedId, mediaSelection, clip.end - clip.start);
+      if (follow) actions.append(follow);
       if (output?.mp4 && output.mp4 !== path) {
         const original = betaText("a", "MP4 inicial");
         original.href = path;
@@ -1230,6 +1233,7 @@ async function initBeta() {
   try {
     limits = await json("/beta/limits");
     if (!betaLimitsAreValid(limits)) throw new Error("No se pudieron confirmar los límites de carga.");
+    window.ClipForgePersonFollow?.configure(limits.person_follow_enabled);
     element("upload-limits").textContent = limits.formats.join(", ") + " con voz · hasta "
       + betaFileSize(limits.max_bytes) + " · entre " + limits.min_duration_seconds + " y "
       + limits.max_duration_seconds + " s · lado máximo " + limits.max_dimension + " px. "

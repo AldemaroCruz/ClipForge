@@ -103,7 +103,7 @@ class BrowserHitoBTest(unittest.TestCase):
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
                   "beta.css": "text/css", "account.css": "text/css", "transcript.js": "text/javascript",
                   "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript",
-                  "audio-review.js": "text/javascript"}
+                  "audio-review.js": "text/javascript", "person-follow.js": "text/javascript"}
         if path == "/":
             route.fulfill(status=200, content_type="text/html", headers={"Content-Security-Policy": CSP},
                           body=(STATIC / "beta.html").read_bytes())
@@ -163,6 +163,10 @@ class BrowserHitoBTest(unittest.TestCase):
         if path == self.state.get("pause_fixture", {}).get("render", {}).get("preview_url"):
             self.serve_webm(route, FRAMING_WEBM)
             return
+        follow = self.state.get("follow")
+        if follow and path == follow["preview"]:
+            self.serve_webm(route, FRAMING_WEBM)
+            return
         audio = self.state.get("audio_fixture")
         if audio and path in audio["media"]:
             audio["media_requests"].append((path, request.headers.get("range")))
@@ -216,6 +220,9 @@ class BrowserHitoBTest(unittest.TestCase):
         audio_root = f"/jobs/{JOB}/audio-edits"
         if path == audio_root or path.startswith(audio_root + "/"):
             return self.audio_api(audio_root, path.removeprefix(audio_root), request)
+        follow_root = f"/jobs/{JOB}/person-follow"
+        if path == follow_root or path.startswith(follow_root + "/"):
+            return self.person_follow_api(path.removeprefix(follow_root), request)
         if path == "/environment":
             return {"environment": "INT", "revision": "b" * 40}, 200
         if path == "/auth/me":
@@ -271,7 +278,8 @@ class BrowserHitoBTest(unittest.TestCase):
         if path == "/beta/limits":
             return {"max_bytes": MAX_SIZE, "min_duration_seconds": 20, "max_duration_seconds": 180,
                     "max_dimension": 1920, "formats": ["MP4 (H.264 + AAC)"], "worker_concurrency": 1,
-                    "active_jobs_per_user": 1, "selection_mode": "heuristic_voice"}, 200
+                    "active_jobs_per_user": 1, "selection_mode": "heuristic_voice",
+                    "person_follow_enabled": self.state.get("follow_enabled", False)}, 200
         if path == "/beta/uploads" and method == "POST":
             self.state["reservations"].append((request.headers.get("idempotency-key"), request.post_data_json))
             self.state["status"] = "awaiting_upload"
@@ -530,6 +538,38 @@ class BrowserHitoBTest(unittest.TestCase):
             return item, 202
         self.state["unexpected"].append(path)
         return {}, 404
+
+    def person_follow_api(self, suffix, request):
+        fixture = self.state["follow"]
+        source = fixture["source"]
+        if not suffix and request.method == "GET":
+            self.assertEqual({"selection": [source["selection"]]}, parse_qs(urlsplit(request.url).query))
+            return {"source": source, "preparations": [fixture["item"]] if fixture["item"] else []}, 200
+        if not suffix and request.method == "POST":
+            body = request.post_data_json
+            self.assertEqual(source["selection"], body["selection"])
+            fixture["requests"].append(body)
+            if not fixture["item"]:
+                fixture["item"] = {"id": fixture["id"], "source": source, "status": "queued", "preview_url": None,
+                                   "settings": {key: value for key, value in body.items() if key not in {"selection", "retry"}}}
+            return fixture["item"], 202
+        item = fixture["item"]
+        if suffix == "/" + item["id"] and request.method == "GET":
+            item.update(status="completed", preview_url=fixture["preview"], trajectory={"requires_selection": True,
+                        "losses": [{"start": 0.25, "end": 0.4, "reason": "shot_change"}]})
+            return item, 200
+        if suffix == "/" + item["id"] + "/approve" and request.method == "POST":
+            self.assertEqual({"accept_losses": True}, request.post_data_json)
+            fixture["approvals"].append(request.post_data_json)
+            item["saved_export"] = {"id": item["id"], "revision": 1}
+            self.state["approved"]["follow"] = {
+                "id": item["id"], "status": "completed", "title": "Seguimiento guardado", "start": 0.0, "end": 22.0,
+                "options": {"format": item["settings"]["format"]}, "archive_selection": f"export:{item['id']}:1",
+                "archive_files": ["mp4"], "person_follow_origin": {"preparation_id": item["id"],
+                                                                  "source_selection": source["selection"]},
+            }
+            return item, 200
+        self.fail(f"Unexpected person follow fixture request {request.method} {suffix}")
 
     def publication_api(self, suffix, request):
         records = self.state["publications"]
@@ -2385,6 +2425,80 @@ class BrowserHitoBTest(unittest.TestCase):
             field.value = value;
             field.dispatchEvent(new Event('input', {bubbles: true}));
         }""", value)
+
+    def test_person_follow_preserves_progressive_cards_and_reopens_the_saved_preview(self):
+        caption_id, identity = "9" * 64, "4" * 32
+        base = f"/jobs/{JOB}/clips/{CLIP}"
+        source = {"selection": f"{CLIP}:1:{caption_id}", "title": "Clip fuente", "duration": 22,
+                  "original_url": f"/jobs/{JOB}/source", "width": 128, "height": 72,
+                  "options": {"format": "9:16", "framing": "contain"}, "segments": [
+                      {"start": 0, "end": .15, "source_start": 0, "source_end": .15},
+                      {"start": .15, "end": 22, "source_start": .35, "source_end": 22.2},
+                  ]}
+        fixture = {"id": identity, "preview": f"/jobs/{JOB}/person-follow/{identity}/preview", "source": source,
+                   "item": None, "requests": [], "approvals": []}
+        self.state.update(status="rendering", framing_source=FRAMING_WEBM, follow=fixture,
+                          clip_plan={CLIP: "available", "clip_02.mp4": "pending"}, caption={
+                              "start": 0, "end": 22, "status": "completed", "revision": 1,
+                              "output": {"id": caption_id, "mp4": base, "srt": base + "/subtitles/srt",
+                                         "vtt": base + "/subtitles/vtt", "burn_subtitles": True}})
+        card = self.page.locator(f'[data-clip-file="{CLIP}"]')
+        player = card.locator("video")
+        follow = card.locator("[data-person-follow]")
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        expect(player).to_be_visible()
+        expect(follow).to_be_hidden()
+        self.state["follow_enabled"] = True
+        self.page.reload()
+        expect(follow).to_be_visible()
+        player.evaluate("node => node.dataset.testKeep = 'yes'")
+        chosen = card.get_by_role("checkbox")
+        chosen.check()
+        follow.click()
+        dialog = self.page.get_by_role("dialog", name="Seguir una persona")
+        frame = dialog.get_by_role("button", name="Usar este fotograma")
+        expect(frame).to_be_enabled()
+        time_field = dialog.get_by_role("spinbutton", name="Tiempo de referencia (s)")
+        time_field.fill("0.18")
+        time_field.press("Tab")
+        expect(dialog.locator("#person-follow-time-label")).to_have_text("0,18 s en el clip · 0,38 s en el original")
+        frame.click()
+        for label, value in (("Desde la izquierda (%)", "25"), ("Desde arriba (%)", "10"), ("Ancho (%)", "25"), ("Alto (%)", "65")):
+            dialog.get_by_role("spinbutton", name=label).fill(value)
+        prepare = dialog.get_by_role("button", name="Preparar seguimiento")
+        expect(prepare).to_be_disabled()
+        expect(dialog.locator("#person-follow-margin")).to_contain_text("Encajar completo")
+        dialog.get_by_label("Encuadre del seguimiento").select_option("crop")
+        dialog.get_by_label("Formato de seguimiento").select_option("1:1")
+        self.assertEqual([270, 270], dialog.locator("#person-follow-crop-preview").evaluate("node => [node.width, node.height]"))
+        self.state["clip_plan"]["clip_02.mp4"] = "available"
+        prepare.click()
+        preview = dialog.locator("#person-follow-preview")
+        expect(preview).to_have_attribute("src", fixture["preview"])
+        expect(dialog.get_by_role("button", name="0,25 s–0,4 s · Cambio de plano")).to_be_visible()
+        approve = dialog.get_by_role("button", name="Guardar y exportar variante")
+        expect(approve).to_be_disabled()
+        self.page.set_viewport_size({"width": 375, "height": 760})
+        self.assertTrue(dialog.evaluate(
+            "node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1"))
+        dialog.get_by_role("checkbox", name="Revisé y acepto conservar el encuadre alternativo en esos intervalos.").check()
+        approve.click()
+        dialog.get_by_role("button", name="Ver variante guardada").click()
+        expect(player).to_have_attribute("data-test-keep", "yes")
+        expect(chosen).to_be_checked()
+        saved = self.page.locator("[data-person-follow-variant]")
+        expect(saved.get_by_role("checkbox")).to_be_visible()
+        saved.get_by_role("button", name="Reabrir seguimiento").click()
+        expect(preview).to_have_attribute("src", fixture["preview"])
+        expect(dialog.get_by_role("button", name="Ver variante guardada")).to_be_visible()
+        dialog.get_by_role("button", name="Elegir otra referencia").click()
+        expect(preview).not_to_have_attribute("src", fixture["preview"])
+        self.assertEqual(1, len(fixture["approvals"]))
+        self.assertEqual([{"selection": source["selection"], "reference_time": .18,
+                           "region": {"x": .25, "y": .1, "width": .25, "height": .65}, "format": "1:1",
+                           "framing": "crop", "crop_x": .5, "crop_y": .5, "crop_zoom": 1, "retry": False}], fixture["requests"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
 
     def test_quick_caption_correction_preserves_intervals_style_and_the_other_clip(self):
         style = {"burn_subtitles": True, "subtitle_font_size": 76, "subtitle_color": "#EDAD42",

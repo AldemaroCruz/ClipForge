@@ -83,7 +83,7 @@ def _claim(connection, job_id=None, *, reuse=None):
             WHERE t.status='running' AND (t.lease_until IS NULL OR t.lease_until<=clock_timestamp())
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render','person_follow') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
             ORDER BY t.created_at,t.id LIMIT :limit FOR UPDATE OF t SKIP LOCKED
             """), {**profile, "limit": BETA_WORKER_CONCURRENCY if beta else 1}).mappings().all()
@@ -111,6 +111,10 @@ def _claim(connection, job_id=None, *, reuse=None):
                 from .audio_edits import failure
 
                 failure(item, "WORKER_INTERRUPTED")
+            elif kind == "person_follow":
+                from .person_follow import failure
+
+                failure(item, "WORKER_INTERRUPTED")
             elif kind == "alignment":
                 repo.alignment_failure(item, "WORKER_INTERRUPTED")
             else:
@@ -127,7 +131,7 @@ def _claim(connection, job_id=None, *, reuse=None):
                     WHERE NOT (t.status='cancelled' AND p.deletion_started_at IS NOT NULL)
                       AND NOT (COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)
                       AND (t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
-                                      'pause_analysis','pause_render','audio_render','format_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
+                                      'pause_analysis','pause_render','audio_render','format_render','person_follow') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
                 FROM cloud_tasks t
                 JOIN auth_projects p ON p.id=t.job_id
                 LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
@@ -148,12 +152,13 @@ def _claim(connection, job_id=None, *, reuse=None):
             JOIN auth_projects p ON p.id=t.job_id
             LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
+            LEFT JOIN cloud_documents f ON f.job_id=t.job_id AND f.kind='person_follow' AND f.id=t.item_id
             WHERE t.status='queued' AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render','person_follow') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
               AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
-              AND NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+              AND NOT (COALESCE(e.payload->'after_process',f.payload->'after_process')=CAST('true' AS jsonb) IS TRUE AND EXISTS (
                 SELECT 1 FROM cloud_tasks process WHERE process.job_id=t.job_id
                   AND process.kind='clip_process' AND process.status IN ('queued','running')
               ))
@@ -190,7 +195,7 @@ def cleanup_failed():
               AND (NOT :beta OR to_jsonb(p)->>'deletion_started_at' IS NULL)
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','clip_process','selection','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render','person_follow') OR e.payload->'pilot'=CAST('true' AS jsonb))
             ORDER BY t.created_at LIMIT 100
             """), {"beta": beta_enabled()}).mappings().all()
     for task in tasks:
@@ -381,7 +386,7 @@ def drain(max_tasks=None, recovery=None):
                     measurements = (WorkerMeasurements(scratch.name, task, execution)
                                     if beta and execution and task["kind"] in {
                                         "process", repo.PROGRESSIVE_TASK, "export", "alignment", "pause_analysis",
-                                        "pause_render", "audio_render", repo.FORMAT_TASK,
+                                        "pause_render", "audio_render", "person_follow", repo.FORMAT_TASK,
                                     } else None)
                     status = "interrupted"
                     try:
@@ -546,7 +551,7 @@ def execute(task_id, fence):
             WHERE t.id=:i AND t.fence=:f AND t.status='running' AND t.lease_until>clock_timestamp()
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
               AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
-                                          'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
+                                          'pause_analysis','pause_render','audio_render','format_render','person_follow') OR e.payload->'pilot'=CAST('true' AS jsonb))
             """), {"i": task_id, "f": fence, "beta": beta_enabled()}).mappings().first()
         if task is None:
             raise RuntimeError("Task lease unavailable")
@@ -568,6 +573,9 @@ def execute(task_id, fence):
         return execute_task(task, workspace)
     if task["kind"] == "audio_render":
         from .audio_edits import execute_task
+        return execute_task(task, workspace)
+    if task["kind"] == "person_follow":
+        from .person_follow import execute_task
         return execute_task(task, workspace)
     if task["kind"] == repo.FORMAT_TASK and repo.document(
             task["job_id"], "export", task["item_id"])["payload"].get("format_origin"):
@@ -710,13 +718,13 @@ def execute(task_id, fence):
             repo.CURRENT_TASK.reset(reset)
 
 
-def _freeze_for_rollback():
-    # Ingress must already serve C05. Allow an in-flight claim to finish;
+def _freeze_for_rollback(freeze=progressive.freeze_for_rollback):
+    # Ingress must already serve the previous release. Allow an in-flight claim to finish;
     # never revoke a live lease or cancel a creator's queued work.
     deadline = time.monotonic() + PROGRESSIVE_ROLLBACK_WAIT_SECONDS
     while True:
         try:
-            return {"status": "frozen", **progressive.freeze_for_rollback()}
+            return {"status": "frozen", **freeze()}
         except progressive.RollbackPending as pending:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -731,14 +739,20 @@ def main(argv=None):
     parser.add_argument("--fence", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--recover-job")
     parser.add_argument("--expected-generation")
-    parser.add_argument("--freeze-progressive-for-rollback", action="store_true")
+    rollback = parser.add_mutually_exclusive_group()
+    rollback.add_argument("--freeze-progressive-for-rollback", action="store_true")
+    rollback.add_argument("--freeze-person-follow-for-rollback", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if args.freeze_progressive_for_rollback:
+        if args.freeze_progressive_for_rollback or args.freeze_person_follow_for_rollback:
             if not beta_enabled() or any(value is not None for value in (
                     args.execute, args.fence, args.max_tasks, args.recover_job, args.expected_generation)):
-                raise ValueError("The progressive rollback check is an exclusive INT worker operation")
-            result = _freeze_for_rollback()
+                raise ValueError("The rollback check is an exclusive INT worker operation")
+            if args.freeze_person_follow_for_rollback:
+                from .person_follow import freeze_for_rollback
+            else:
+                freeze_for_rollback = progressive.freeze_for_rollback
+            result = _freeze_for_rollback(freeze_for_rollback)
             print(json.dumps(result))
             return 0 if result["status"] == "frozen" else 2
         if args.execute:

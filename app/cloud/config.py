@@ -22,6 +22,11 @@ def beta_enabled() -> bool:
     return os.getenv("CLIPFORGE_INT_BETA") == "1"
 
 
+def person_follow_enabled() -> bool:
+    return (beta_enabled() and os.getenv("CLIPFORGE_PERSON_FOLLOW") == "1"
+            and os.getenv("CLIPFORGE_ENVIRONMENT") in {"DEV", "INT"})
+
+
 @dataclass(frozen=True)
 class Settings:
     bucket: str

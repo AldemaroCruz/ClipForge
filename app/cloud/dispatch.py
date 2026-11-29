@@ -35,12 +35,13 @@ def _pending(c, beta, cleanup_only):
             JOIN cloud_outbox o ON o.task_id=t.id
             LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
+            LEFT JOIN cloud_documents f ON f.job_id=t.job_id AND f.kind='person_follow' AND f.id=t.item_id
             WHERE (t.status IN ('running','cancelled') AND t.lease_until>clock_timestamp())
               OR (t.status='queued' AND d.payload->'pilot'=CAST('true' AS jsonb)
                   AND (t.kind IN ('process',:progressive,'selection','delete','alignment','publication_ai','translation_ai',
-                                  'pause_analysis','pause_render','audio_render','format_render')
+                                  'pause_analysis','pause_render','audio_render','format_render','person_follow')
                       OR e.payload->'pilot'=CAST('true' AS jsonb))
-                  AND NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+                  AND NOT (COALESCE(e.payload->'after_process',f.payload->'after_process')=CAST('true' AS jsonb) IS TRUE AND EXISTS (
                       SELECT 1 FROM cloud_tasks automatic
                       WHERE automatic.job_id=t.job_id AND automatic.kind=:progressive
                         AND automatic.status IN ('queued','running')))
@@ -58,14 +59,15 @@ def _pending(c, beta, cleanup_only):
         JOIN auth_projects p ON p.id=t.job_id
         LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
         LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
+        LEFT JOIN cloud_documents f ON f.job_id=t.job_id AND f.kind='person_follow' AND f.id=t.item_id
         WHERE COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
           AND (NOT :beta OR t.kind IN ('process',:progressive,'selection','delete','alignment','publication_ai','translation_ai',
-                                      'pause_analysis','pause_render','audio_render','format_render')
+                                      'pause_analysis','pause_render','audio_render','format_render','person_follow')
               OR e.payload->'pilot'=CAST('true' AS jsonb))
           AND (NOT :cleanup_only OR t.kind='delete')
           AND ((t.status='queued' AND
               NOT (t.id=ANY(CAST(:deferred AS varchar[]))) AND
-              NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+              NOT (COALESCE(e.payload->'after_process',f.payload->'after_process')=CAST('true' AS jsonb) IS TRUE AND EXISTS (
                 SELECT 1 FROM cloud_tasks automatic
                 WHERE automatic.job_id=t.job_id AND automatic.kind=:progressive
                   AND automatic.status IN ('queued','running'))) AND

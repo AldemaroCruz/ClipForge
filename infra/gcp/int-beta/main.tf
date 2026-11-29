@@ -63,6 +63,12 @@ variable "worker_reuse_seconds" {
   }
 }
 
+variable "person_follow_enabled" {
+  description = "Allow creators to opt in to F01 in INT."
+  type        = bool
+  default     = false
+}
+
 variable "editorial_provider" {
   description = "Optional OpenAI configuration for the INT editorial worker. These are references, not secret values."
   type = object({
@@ -172,6 +178,7 @@ resource "google_cloud_run_v2_service" "api" {
         for_each = merge(local.database, local.cloud, local.editorial, {
           CLIPFORGE_DATABASE_USER    = "clipforge_app"
           CLIPFORGE_ACCEPTANCE_NONCE = var.acceptance_nonce
+          CLIPFORGE_PERSON_FOLLOW    = var.person_follow_enabled ? "1" : "0"
         })
         content {
           name  = env.key

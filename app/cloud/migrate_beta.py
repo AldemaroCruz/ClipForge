@@ -7,6 +7,7 @@ from ..auth_db import get_engine
 from .migrate import upgrade as upgrade_base
 from .migrate_project_deletions import REVISION as DELETION_REVISION, upgrade_project_deletions
 from .migrate_progressive import REVISION as PROGRESSIVE_REVISION, upgrade_progressive
+from .migrate_person_follow import REVISION as PERSON_FOLLOW_REVISION, upgrade_person_follow
 from .migrate_publication import REVISION as PUBLICATION_REVISION, upgrade_publication
 from .migrate_transcript_alignment import REVISION as ALIGNMENT_REVISION, upgrade_alignment
 from .migrate_translation import REVISION as TRANSLATION_REVISION, upgrade_translation
@@ -161,6 +162,7 @@ def upgrade_beta(engine=None):
         audio_edits = upgrade_audio_edits(connection)
         formats = upgrade_formats(connection)
         progressive = upgrade_progressive(connection)
+        person_follow = upgrade_person_follow(connection)
     return {"status": "applied" if not revisions else "current", "revision": BETA_REVISION,
             "editorial_status": editorial, "editorial_revision": EDITORIAL_REVISION,
             "deletion_status": deletion, "deletion_revision": DELETION_REVISION,
@@ -173,7 +175,8 @@ def upgrade_beta(engine=None):
             "pause_status": pauses, "pause_revision": PAUSE_REVISION,
             "audio_edit_status": audio_edits, "audio_edit_revision": AUDIO_EDIT_REVISION,
             "formats_status": formats, "formats_revision": FORMATS_REVISION,
-            "progressive_status": progressive, "progressive_revision": PROGRESSIVE_REVISION}
+            "progressive_status": progressive, "progressive_revision": PROGRESSIVE_REVISION,
+            "person_follow_status": person_follow, "person_follow_revision": PERSON_FOLLOW_REVISION}
 
 
 def beta_schema_ready(connection):

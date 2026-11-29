@@ -17,6 +17,7 @@ from . import storage
 from .config import (
     BETA_MAX_ACTIVE, BETA_MAX_BYTES, BETA_MAX_DIMENSION, BETA_MAX_SECONDS,
     BETA_MIN_SECONDS, BETA_UPLOAD_SECONDS, BETA_WORKER_CONCURRENCY,
+    person_follow_enabled,
 )
 from .router import _dispatch
 
@@ -38,7 +39,7 @@ def limits():
             "max_duration_seconds": BETA_MAX_SECONDS, "max_dimension": BETA_MAX_DIMENSION,
             "formats": ["MP4 (H.264 + AAC)"], "worker_concurrency": BETA_WORKER_CONCURRENCY,
             "active_jobs_per_user": 1, "queue_capacity": BETA_MAX_ACTIVE,
-            "selection_mode": "heuristic_voice"}
+            "selection_mode": "heuristic_voice", "person_follow_enabled": person_follow_enabled()}
 
 
 def _reserve(principal, key, filename, size, burn_subtitles=True):
