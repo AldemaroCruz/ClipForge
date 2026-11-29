@@ -16,7 +16,7 @@ from sqlalchemy.schema import DropSchema
 
 from app import auth, main
 from app.auth_db import reset_engine
-from app.cloud import migrate_beta, progressive, project_deletion, repository as repo, storage, worker
+from app.cloud import migrate_beta, pilot, progressive, project_deletion, repository as repo, storage, worker
 from app.cloud.migrate_progressive import progressive_schema_ready
 from app.presentation import Presentation
 from app.subtitles import to_srt, to_vtt
@@ -131,9 +131,10 @@ class ProgressiveWorkerTests(TestCase):
         return False
 
     def retry(self):
-        with self.engine.begin() as connection:
-            doc = repo.beta_document(connection, self.owner, self.job)
-            self.assertTrue(progressive.retry(connection, self.job, doc))
+        request = SimpleNamespace(state=SimpleNamespace(principal=self.owner))
+        with patch.object(pilot, "_dispatch", side_effect=lambda item: item):
+            result = pilot.retry_job(self.job, request)
+        self.assertEqual(result["status"], "queued")
         return self.claim()
 
     def files(self):

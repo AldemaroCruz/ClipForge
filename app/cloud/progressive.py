@@ -5,9 +5,9 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from ..auth_db import get_engine
-from ..transcribe import ALIGNMENT_FILE
 from . import repository as repo
 from .config import BETA_RETRIES
+from .transcript_selection import SIDECAR as ALIGNMENT_FILE
 
 PLAN_KIND = "process_plan"
 PLAN_FILES = {"transcript.json", ALIGNMENT_FILE}

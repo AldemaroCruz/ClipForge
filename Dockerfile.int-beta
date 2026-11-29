@@ -76,6 +76,7 @@ FONT
 RUN find /app -xdev -type d -exec chmod 0555 {} + && find /app -xdev -type f -exec chmod 0444 {} +
 USER 10001:10001
 RUN --network=none python -c 'import app.int_beta, app.int_beta_proxy, psycopg, sys; assert psycopg.pq.__impl__ == "python"; assert "app.main" not in sys.modules'
+RUN --network=none python -c 'from app.cloud.progressive import retry; import sys; assert callable(retry); assert "app.transcribe" not in sys.modules'
 EXPOSE 8080
 CMD ["python", "-m", "uvicorn", "app.int_beta_proxy:app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--no-proxy-headers"]
 

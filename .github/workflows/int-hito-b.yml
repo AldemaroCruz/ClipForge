@@ -1248,7 +1248,7 @@ jobs:
           git merge-base --is-ancestor 88bb283a211d8887f93f7f0e3120cdb87b5cdbd7 HEAD
           git diff --name-only --no-renames -z "$base" HEAD | while IFS= read -r -d '' path; do
             case "$path" in
-              .github/workflows/int-hito-b.yml|config/int-hito-b-bandit-review.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md|docs/INT-PROGRESSIVE-NETWORK.md) ;;
+              .github/workflows/int-hito-b.yml|Dockerfile.int-beta|config/int-hito-b-bandit-review.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md|docs/INT-PROGRESSIVE-NETWORK.md) ;;
               app/main.py|app/int_beta.py|app/static/beta.js|app/static/editorial.js|app/static/mvp.js) ;;
               app/cloud/clip_captions.py|app/cloud/clip_package.py|app/cloud/dispatch.py|app/cloud/editorial_selection.py|app/cloud/pilot.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/storage.py|app/cloud/translation.py) ;;
               app/cloud/migrate_beta.py|app/cloud/migrate_progressive.py|app/cloud/progressive.py|app/cloud/progressive_worker.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
