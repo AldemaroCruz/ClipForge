@@ -88,6 +88,11 @@ on:
         required: false
         type: boolean
         default: false
+      focused_progressive:
+        description: Verify progressive automatic clip publication against the accepted C05 runtime
+        required: false
+        type: boolean
+        default: false
       worker_benchmark_base:
         description: Accepted INT commit to keep serving during an INT worker-only comparison
         required: false
@@ -383,7 +388,7 @@ jobs:
         id: setup
         shell: bash
         env:
-          VERIFY_CAPTION_MEDIA_TOOLS: ${{ inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats }}
+          VERIFY_CAPTION_MEDIA_TOOLS: ${{ inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive }}
         run: |
           set -euo pipefail
           test "$APPROVED_COMMIT" = "$GITHUB_SHA"
@@ -1230,6 +1235,63 @@ jobs:
             ' "$receipt" >/dev/null
           printf 'INT_C05_FORMATS_ACCEPTANCE=%s\n' "$receipt" >> "$GITHUB_ENV"
 
+      - name: Match the accepted C05 release and rollback archive
+        if: inputs.focused_progressive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTHER_MODE: ${{ inputs.reuse_int_provider_evidence || inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.reuse_d01_provider_evidence || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.worker_benchmark_base != '' || inputs.adopt_worker_profile }}
+        run: |
+          set -euo pipefail
+          test "$OTHER_MODE" = false
+          base=ea2c424bcd17899c1ac292149af8b58791c8bbb8
+          git merge-base --is-ancestor 88bb283a211d8887f93f7f0e3120cdb87b5cdbd7 HEAD
+          git diff --name-only --no-renames -z "$base" HEAD | while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/int-hito-b.yml|config/int-hito-b-bandit-review.json|docs/BACKLOG.md|docs/INT-FOCUS-GROUP.md|docs/INT-PROGRESSIVE-NETWORK.md) ;;
+              app/main.py|app/int_beta.py|app/static/beta.js|app/static/editorial.js|app/static/mvp.js) ;;
+              app/cloud/clip_captions.py|app/cloud/clip_package.py|app/cloud/dispatch.py|app/cloud/editorial_selection.py|app/cloud/pilot.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/storage.py|app/cloud/translation.py) ;;
+              app/cloud/migrate_beta.py|app/cloud/migrate_progressive.py|app/cloud/progressive.py|app/cloud/progressive_worker.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
+              infra/gcp/int-base/main.tf|infra/gcp/int-base/variables.tf|infra/gcp/int-base/tests/contracts.tftest.hcl|infra/gcp/int-demo-a/runtime.tf|infra/gcp/int-demo-a/tests/noble-runtime.tftest.hcl) ;;
+              scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_progressive_baseline.py|scripts/int_hito_progressive_browser.py|scripts/int_progressive_network.py) ;;
+              tests/browser_hito_b_e2e.py|tests/test_cloud_progressive_api.py|tests/test_cloud_worker_progressive.py|tests/test_int_progressive_network.py) ;;
+              *) printf 'Outside the progressive clip delivery scope: %s\n' "$path" >&2; exit 1 ;;
+            esac
+          done
+          gh api repos/AldemaroCruz/ClipForge/actions/runs/46215010900 | jq -e --arg base "$base" '
+            .conclusion == "success" and .head_sha == $base
+          ' >/dev/null
+          gh api repos/AldemaroCruz/ClipForge/actions/artifacts/15292022594 | jq -e --arg base "$base" '
+            .name == "hito-b-int-46215010900-1" and .expired == false
+            and .digest == "sha256:c46df63dd5f277492bf66811d6db60560a55142d3819ff19bfbf21bd3f0857d1"
+            and .workflow_run.id == 46215010900 and .workflow_run.head_sha == $base
+          ' >/dev/null
+
+      - name: Download the exact accepted C05 runtime references
+        if: inputs.focused_progressive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46215010900
+          artifact-ids: 15292022594
+          path: ${{ env.DELIVERY_DIR }}/progressive-baseline
+          merge-multiple: true
+
+      - name: Verify the progressive delivery baseline and the 12-second rollback pin
+        if: inputs.focused_progressive
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          receipt="$DELIVERY_DIR/reports/progressive-baseline.json"
+          python -m scripts.int_hito_progressive_baseline --source "$DELIVERY_DIR/progressive-baseline" \
+            --commit "$GITHUB_SHA" --receipt "$receipt"
+          jq -e --arg model "$INT_EDITORIAL_OPENAI_MODEL" --arg version "$INT_EDITORIAL_OPENAI_KEY_VERSION" '
+            .baseline.editorial.model == $model and .baseline.editorial.key_version == $version
+            and .baseline.worker_reuse_seconds == 12
+          ' "$receipt" >/dev/null
+          printf 'INT_PROGRESSIVE_ACCEPTANCE=%s\n' "$receipt" >> "$GITHUB_ENV"
+
       - name: Check the exact source scope of the reused evidence
         id: reuse_scope
         if: inputs.reuse_int_provider_evidence
@@ -1351,6 +1413,13 @@ jobs:
           create_credentials_file: true
           export_environment_variables: true
           cleanup_credentials: true
+      - name: Check the Direct VPC margin for promotion and rollback
+        if: inputs.focused_progressive
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud auth print-access-token --quiet |
+            python -m scripts.int_progressive_network --report "$DELIVERY_DIR/reports/progressive-network.json"
       - name: Capture the accepted runtime and the exact worker recovery state
         id: worker_profile_prepare
         if: inputs.adopt_worker_profile
@@ -1506,11 +1575,15 @@ jobs:
             ${{ env.DELIVERY_DIR }}/reports/c05-*.zip
             ${{ env.DELIVERY_DIR }}/reports/c05-zip.png
             ${{ env.DELIVERY_DIR }}/reports/c05-reuse-*.json
+            ${{ env.DELIVERY_DIR }}/reports/progressive-*.json
+            ${{ env.DELIVERY_DIR }}/reports/browser-progressive*.json
+            ${{ env.DELIVERY_DIR }}/reports/progressive-*.png
+            ${{ env.DELIVERY_DIR }}/reports/progressive-*.zip
           if-no-files-found: error
 
       - name: Replace the public revision and verify persistence
         id: acceptance_verify
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh acceptance-verify
@@ -1529,7 +1602,7 @@ jobs:
 
       - name: Create the three synthetic capacity accounts
         id: capacity_setup
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh capacity-setup
@@ -1546,7 +1619,7 @@ jobs:
 
       - name: Check three near-limit uploads and concurrent processing
         id: capacity_load
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && steps.reuse_scope.outputs.mode != 'deletion' }}
         run: bash scripts/deploy_int_beta.sh capacity-load
 
       - name: Publish the capacity evidence
@@ -1561,7 +1634,7 @@ jobs:
 
       - name: Export and measure both precise cuts
         id: capacity_cuts
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && steps.reuse_scope.outputs.mode != 'deletion' }}
         run: bash scripts/deploy_int_beta.sh capacity-cuts
 
       - name: Publish the precise-cut evidence
@@ -1576,7 +1649,7 @@ jobs:
 
       - name: Check three-account editorial acceptance and finish cleanup
         id: capacity_editorial
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh capacity-editorial
@@ -1603,8 +1676,14 @@ jobs:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh c05-formats-cleanup
 
+      - name: Remove only the progressive acceptance projects and accounts
+        if: ${{ always() && inputs.focused_progressive && steps.acceptance_open.outcome != 'skipped' }}
+        env:
+          INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
+        run: bash scripts/deploy_int_beta.sh progressive-cleanup
+
       - name: Restore the previous INT components after a failed acceptance
-        if: ${{ always() && !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && (failure() || cancelled()) && (steps.acceptance_open.outcome == 'success' || steps.acceptance_open.outcome == 'failure' || steps.acceptance_open.outcome == 'cancelled' || ((inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats) && steps.deploy_prepare.outcome == 'success')) }}
+        if: ${{ always() && !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && (failure() || cancelled()) && (steps.acceptance_open.outcome == 'success' || steps.acceptance_open.outcome == 'failure' || steps.acceptance_open.outcome == 'cancelled' || ((inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive) && steps.deploy_prepare.outcome == 'success')) }}
         run: bash scripts/deploy_int_beta.sh rollback
 
       - name: Remove only the work and account prepared for the focused browser check

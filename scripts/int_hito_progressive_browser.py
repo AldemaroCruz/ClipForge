@@ -1,0 +1,555 @@
+"""Protected INT acceptance of early automatic clip publication through the creator portal."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from time import monotonic, time
+from zipfile import ZipFile
+
+from scripts import int_hito_b_browser as portal
+from scripts import int_hito_b_capacity_browser as capacity
+from scripts import int_hito_b_deletion_browser as deletion
+from scripts.int_hito_b_browser_ui import submit_quick_caption_correction
+
+
+CHECKPOINT = "clipforge-int-progressive-owners-v1"
+SHA = re.compile(r"[0-9a-f]{64}")
+CLIP = re.compile(r"clip_[0-9]{2}\.mp4")
+ACTIVE = {"validating", "transcribing", "rendering"}
+TIMEOUT = 540
+FIXTURE_NAME = "progressive.mp4"
+EDIT = "Frase corregida en la revisión de publicación progresiva."
+
+
+def save_state(path, state):
+    if not path.exists():
+        portal.shared_http.write_new(path, state)
+        return
+    portal.shared_http.private_file(path)
+    with TemporaryDirectory(prefix="progressive-checkpoint-", dir=path.parent) as directory:
+        replacement = Path(directory) / "private.json"
+        portal.shared_http.write_new(replacement, state)
+        replacement.replace(path)
+
+
+def load_state(path):
+    state = json.loads(portal.shared_http.read_private(path))
+    portal.require(state["schema"] == CHECKPOINT and SHA.fullmatch(state["fixture_sha256"])
+                   and type(state["fixture_bytes"]) is int and state["fixture_bytes"] > 0
+                   and portal.COMMIT.fullmatch(state["baseline_commit"]) and len(state["actors"]) == 3,
+                   "progressive_checkpoint")
+    owners, names, jobs = set(), set(), set()
+    for actor in state["actors"]:
+        account = portal.shared_http.validate_admin(actor["account"])
+        user, owner, projects = account["username"], actor["owner_id"], actor["projects"]
+        portal.require(portal.ACCOUNT.fullmatch(user) and user not in names and isinstance(projects, dict)
+                       and set(projects) <= {"batch", "progressive", "parallel"}
+                       and set(actor["retired"]) <= set(projects.values()), "progressive_checkpoint_actor")
+        names.add(user)
+        if owner is None:
+            portal.require(not projects, "progressive_checkpoint_owner_missing")
+            continue
+        portal.require(portal.ID.fullmatch(owner) and owner not in owners, "progressive_checkpoint_owner")
+        owners.add(owner)
+        for job in projects.values():
+            portal.require(portal.ID.fullmatch(job) and job not in jobs, "progressive_checkpoint_job")
+            jobs.add(job)
+    return state
+
+
+def fixture(path):
+    portal.require(path.is_file() and not path.is_symlink() and path.name == FIXTURE_NAME,
+                   "progressive_fixture_path")
+    media = portal.probe_media(path, pilot=True)
+    portal.require(45 <= media["duration_seconds"] <= 240
+                   and media["video_codec"] == "h264" and media["audio_codec"] == "aac",
+                   "progressive_moderate_h264_aac_fixture")
+    with path.open("rb") as original:
+        md5 = hashlib.file_digest(original, lambda: hashlib.md5(usedforsecurity=False)).hexdigest()
+    return {"sha256": portal.digest_of(path), "storage_md5": md5,
+            "duration": media["duration_seconds"], "bytes": path.stat().st_size}
+
+
+def remember_job(args, state, actor, label, job):
+    if actor["projects"].get(label) == job:
+        return
+    portal.require(portal.ID.fullmatch(job) and actor["owner_id"] and label not in actor["projects"]
+                   and all(job not in other["projects"].values() for other in state["actors"]),
+                   "progressive_synthetic_reservation")
+    actor["projects"][label] = job
+    save_state(args.state, state)
+
+
+def owned(page, actor, commit):
+    portal.login(page, actor["account"], commit)
+    user = capacity.facts(page, "/auth/me")["user"]
+    portal.require(user["id"] == actor["owner_id"] and user["username"] == actor["account"]["username"]
+                   and user["is_admin"] is False, "progressive_normal_owner")
+
+
+def upload(page, args, state, actor, label):
+    """Capture ordinary browser events without holding activation or changing the polling rate."""
+    timestamps = {}
+    failed = []
+
+    def response(item):
+        if portal.origin(item.url) == portal.STORAGE and item.request.method == "PUT":
+            if item.status in {200, 201}:
+                timestamps.setdefault("storage_upload_completed_epoch", time())
+        elif item.url == portal.PUBLIC + "/beta/uploads" and item.request.method == "POST" and item.status == 201:
+            try:
+                payload = item.json()
+                portal.require(payload["status"] == "awaiting_upload", "progressive_reservation_state")
+                remember_job(args, state, actor, label, payload["id"])
+            except Exception:
+                failed.append("progressive_reservation_checkpoint")
+        elif (label in actor["projects"] and item.request.method == "POST" and item.status == 202
+              and item.url == portal.PUBLIC + f"/beta/uploads/{actor['projects'][label]}/start"):
+            timestamps.setdefault("activation_response_epoch", time())
+
+    page.on("response", response)
+    try:
+        page.locator("#upload-video").set_input_files(str(args.video))
+        portal.require(page.locator("#upload-burn-subtitles").is_checked(), "progressive_default_subtitles")
+        page.evaluate("""() => {
+            const status = document.querySelector('#job-status');
+            const observer = new MutationObserver(() => {
+                if (!new URL(location.href).searchParams.has('job')
+                    || !/^(Completado|Procesamiento finalizado|Fallido)/.test(status.textContent)) return;
+                window.progressiveTerminalSeen = Date.now() / 1000;
+                observer.disconnect();
+            });
+            observer.observe(status, {childList: true});
+        }""")
+        timestamps["upload_started_epoch"] = time()
+        page.locator("#upload-submit").click()
+        page.wait_for_function("""() => document.querySelector('#upload-status').textContent.includes('Video guardado')
+            || !document.querySelector('#upload-submit').disabled""", timeout=360_000)
+        portal.require(not failed and label in actor["projects"] and "activation_response_epoch" in timestamps
+                       and "storage_upload_completed_epoch" in timestamps, "progressive_browser_upload_receipts")
+        job = actor["projects"][label]
+        page.wait_for_function("id => new URL(location.href).searchParams.get('job') === id", arg=job)
+        return job, timestamps
+    finally:
+        page.remove_listener("response", response)
+
+
+def terminal(page, job, *, progressive):
+    page.wait_for_function("""() => /^(Completado|Procesamiento finalizado|Fallido)/
+        .test(document.querySelector('#job-status').textContent)""", timeout=TIMEOUT * 1000)
+    observed = page.evaluate("() => window.progressiveTerminalSeen || null")
+    result = capacity.facts(page, f"/jobs/{job}")
+    portal.require(result["id"] == job and result["status"] == "completed"
+                   and result["selection_mode"] == "heuristic_voice" and len(result["clips"]) >= 2
+                   and observed is not None
+                   and (not progressive or result["clip_progress"]["outcome"] == "complete"),
+                   "progressive_automatic_processing_complete")
+    return result, observed
+
+
+def first_card(page, *, progressive):
+    first = page.wait_for_function("""() => {
+        const root = document.querySelector('#clip-list');
+        const usable = [...root.querySelectorAll('[data-clip-file]')].filter(card => card.querySelector('video'));
+        if (!usable.length) return false;
+        return {file: usable[0].dataset.clipFile, available: usable.length,
+          pending: root.querySelectorAll('[data-clip-status="pending"]').length, seen_epoch: Date.now() / 1000};
+    }""", timeout=TIMEOUT * 1000).json_value()
+    portal.require(CLIP.fullmatch(first["file"]) and (not progressive or first["pending"] > 0),
+                   "progressive_first_portal_clip_before_last")
+    card = page.locator(f'[data-clip-file="{first["file"]}"]')
+    player = card.locator("video")
+    player.evaluate("""video => {
+        window.progressiveFirstPlayer = video;
+        video.muted = true;
+        video.loop = true;
+        video.play().catch(() => {});
+    }""")
+    first["playing_epoch"] = page.wait_for_function("""() => {
+        const player = window.progressiveFirstPlayer;
+        return player && !player.paused && player.currentTime > 0 && player.videoWidth > 0 && Date.now() / 1000;
+    }""").json_value()
+    with page.expect_download(timeout=portal.TIMEOUT) as pending:
+        card.get_by_role("link", name=re.compile(r" en MP4")).click()
+    first["download_started_epoch"] = time()
+    return first, card, pending.value
+
+
+def store_download(download, path):
+    try:
+        download.save_as(path)
+        portal.require(0 < path.stat().st_size, "progressive_empty_browser_download")
+        return portal.digest_of(path)
+    finally:
+        download.delete()
+
+
+def media_downloads(page, card, first, mp4, directory, name):
+    files = {}
+    path = directory / f"progressive-{name}-first.mp4"
+    files["mp4"] = store_download(mp4, path)
+    media = portal.probe_media(path, pilot=True)
+    portal.require(media["video_codec"] == "h264" and media["audio_codec"] == "aac", "progressive_download_media")
+    for extension, caption in (("srt", "SRT"), ("vtt", "WebVTT")):
+        target = path.with_suffix("." + extension)
+        portal.save_download(page, card.get_by_role("link", name="Descargar " + caption), target)
+        files[extension] = portal.digest_of(target)
+    first.update(media={key: media[key] for key in ("duration_seconds", "width", "height", "video_codec", "audio_codec")},
+                 files=files)
+
+
+def verified_project(job):
+    receipt = job["processing_receipt"]
+    timing = receipt["timestamps"]
+    activation, claim, stage = timing["activated_epoch"], timing["claim_epoch"], receipt["stage_seconds"]
+    portal.require(activation <= claim and {"transcription", "render", "publish"} <= stage.keys()
+                   and all(type(value) in {int, float} and math.isfinite(value) and value >= 0
+                           for value in stage.values()), "progressive_worker_stage_receipts")
+    ranges = [{key: clip[key] for key in ("file", "start", "end")} for clip in job["clips"]]
+    portal.require(len({item["file"] for item in ranges}) == len(ranges), "progressive_unique_clip_plan")
+    progress = job.get("clip_progress", {})
+    transcript = progress.get("transcript_sha256") or job["transcript_alignment"]["source_fingerprint"]["transcript_sha256"]
+    portal.require(SHA.fullmatch(transcript), "progressive_transcript_digest")
+    options = hashlib.sha256(json.dumps(job["options"], sort_keys=True).encode("utf-8")).hexdigest()
+    return {"id": job["id"], "ranges": ranges, "transcript_sha256": transcript, "options_sha256": options,
+            "progress": progress, "processing_receipt": receipt, "wait_for_claim_seconds": round(claim - activation, 3)}
+
+
+def observed_case(job, first, timestamps, terminal_epoch):
+    case = verified_project(job)
+    upload = timestamps["storage_upload_completed_epoch"]
+    timing = {**timestamps, "terminal_seen_epoch": terminal_epoch,
+              "upload_to_first_seen_seconds": round(first["seen_epoch"] - upload, 3),
+              "upload_to_first_playing_seconds": round(first["playing_epoch"] - upload, 3),
+              "upload_to_terminal_seen_seconds": round(terminal_epoch - upload, 3)}
+    if progress := case["progress"]:
+        portal.require(progress["transcript_ready_at"] <= progress["plan_ready_at"] <= progress["first_available_at"]
+                       <= progress["last_available_at"] <= progress["finished_at"], "progressive_media_event_order")
+        portal.require(first["playing_epoch"] < progress["finished_at"],
+                       "progressive_first_playing_before_worker_terminal")
+    return {**case, "first": first, "portal_timing": timing}
+
+
+def baseline(browser, args, admin, report):
+    report["step"] = "progressive_batch_baseline"
+    source = fixture(args.video)
+    state = {"schema": CHECKPOINT, "baseline_commit": args.commit, "fixture_sha256": source["sha256"],
+             "fixture_bytes": source["bytes"],
+             "actors": [{"account": account, "owner_id": None, "projects": {}, "retired": []}
+                        for account in capacity.new_accounts()]}
+    save_state(args.state, state)
+    with portal.browser_page(browser) as admin_page:
+        portal.login(admin_page, admin, args.commit)
+        admin_page.goto(portal.PUBLIC + "/account", wait_until="domcontentloaded")
+        for actor in state["actors"]:
+            actor["owner_id"] = portal.create_account(admin_page, actor["account"])["id"]
+            save_state(args.state, state)
+        portal.logout(admin_page)
+    actor = state["actors"][0]
+    with portal.browser_page(browser, storage=True) as page:
+        owned(page, actor, args.commit)
+        report["step"] = "progressive_batch_upload"
+        job, timestamps = upload(page, args, state, actor, "batch")
+        report["observed"] = {"job_id": job, "upload_and_activation": timestamps}
+        report["step"] = "progressive_batch_first_portal_clip"
+        first, card, mp4 = first_card(page, progressive=False)
+        terminal_job, ended = terminal(page, job, progressive=False)
+        portal.require(not terminal_job.get("clip_progress") and first["pending"] == 0
+                       and first["available"] == len(terminal_job["clips"]), "progressive_batch_all_at_once")
+        media_downloads(page, card, first, mp4, args.report.parent, "batch")
+        report.update(fixture=source, case=observed_case(terminal_job, first, timestamps, ended),
+                      synthetic_owners=[item["owner_id"] for item in state["actors"]], synthetic_projects=[job])
+        portal.logout(page)
+    portal.check(report, "progressive_batch_baseline_creator_portal")
+
+
+def request_zip(page):
+    with page.expect_download(timeout=portal.TIMEOUT) as pending:
+        page.locator("#clip-zip-download").click()
+    return pending.value
+
+
+def verify_zip(download, target, first, source, *, partial):
+    store_download(download, target)
+    expected = {first["file"].replace(".mp4", "." + extension): digest
+                for extension, digest in first["files"].items()}
+    with ZipFile(target) as archive:
+        portal.require(sorted(archive.namelist()) == sorted([*expected, "manifest.json"]), "progressive_exact_zip_members")
+        manifest = json.loads(archive.read("manifest.json"))
+        portal.require(manifest.get("scope") == "selected_revisions" and len(manifest["clips"]) == 1,
+                       "progressive_zip_selection_scope")
+        item, snapshot = manifest["clips"][0], manifest["processing_at_request"]
+        generation = str(item["source"]["generation"])
+        transcript = item["transcript"]["sha256"]
+        portal.require(item["clip"] == first["file"] and item["caption_revision"] == first["revision"]
+                       and item["output_id"] == first["output_id"] and item["source"]["md5"] == source["storage_md5"]
+                       and generation.isdecimal() and int(generation) > 0 and SHA.fullmatch(transcript)
+                       and (not partial or snapshot["pending"] > 0 and snapshot["outcome"] == "processing"),
+                       "progressive_zip_revision_and_snapshot")
+        for name, digest in expected.items():
+            with archive.open(name) as entry:
+                portal.require(hashlib.file_digest(entry, "sha256").hexdigest() == digest,
+                               "progressive_zip_download_byte_identity")
+    return {**snapshot, "source_generation": generation, "transcript_sha256": transcript}
+
+
+def observe_progressive(page, args, state, actor, source, report):
+    report["step"] = "progressive_upload"
+    job, timestamps = upload(page, args, state, actor, "progressive")
+    observations = report["observed"] = {"job_id": job, "upload_and_activation": timestamps}
+    report["step"] = "progressive_first_portal_play_and_download"
+    first, card, mp4 = first_card(page, progressive=True)
+    before = capacity.facts(page, f"/jobs/{job}")
+    progress = before["clip_progress"]
+    observations["first_clip"] = {**first, "phase": before["status"],
+                                  "plan": {key: progress[key] for key in ("available", "pending", "total")}}
+    portal.require(before["status"] == "rendering" and 0 < progress["available"] < progress["total"]
+                   and progress["pending"] > 0, "progressive_browser_play_and_download_while_work_pending")
+    first["plan_while_usable"] = {key: progress[key] for key in ("available", "pending", "total")}
+    initial = portal.read_caption(page, job, first["file"])
+    first.update(revision=initial["revision"], output_id=initial["output"]["id"])
+    selection = card.get_by_role("checkbox", name=re.compile(r"Incluir Clip [0-9]+ en ZIP"))
+    selection.check()
+    report["step"] = "progressive_zip_while_pending"
+    early_zip = request_zip(page)
+    report["step"] = "progressive_open_first_caption_editor"
+    card.get_by_role("button", name="Corregir texto", exact=True).click()
+    editor = page.locator('#clip-caption-editor[data-mode="quick"]')
+    text = editor.locator("#clip-caption-cues textarea").first
+    text.fill(EDIT)
+    text.evaluate("""input => {
+        window.progressiveCue = input;
+        input.setSelectionRange(2, 9);
+    }""")
+    shown = page.locator('#clip-list [data-clip-status="available"]').count()
+    observations["clips_available_when_editor_opened"] = shown
+    portal.require(shown < progress["total"], "progressive_edit_before_last_clip")
+    page.screenshot(path=args.report.parent / "progressive-editor-desktop.png")
+    report["step"] = "progressive_poll_next_clip_with_dirty_editor"
+    page.wait_for_function("""previous =>
+        document.querySelectorAll('#clip-list [data-clip-status="available"]').length > previous
+    """, arg=shown, timeout=TIMEOUT * 1000)
+    portal.require(text.evaluate("""input => input === window.progressiveCue && input === document.activeElement
+                   && input.selectionStart === 2 && input.selectionEnd === 9""") and text.input_value() == EDIT
+                   and card.locator("video").evaluate("video => video === window.progressiveFirstPlayer && !video.paused")
+                   and selection.is_checked(), "progressive_preserved_player_editor_and_zip_selection")
+    portal.check(report, "progressive_poll_preserves_player_editor_and_zip")
+
+    report["step"] = "progressive_verify_fixed_zip_members"
+    second_zip = request_zip(page)
+    directory = args.report.parent
+    media_downloads(page, card, first, mp4, directory, "early")
+    first["zip_snapshots"] = [
+        verify_zip(early_zip, directory / "progressive-early.zip", first, source, partial=True),
+        verify_zip(second_zip, directory / "progressive-later.zip", first, source, partial=False),
+    ]
+    early, later = first["zip_snapshots"]
+    portal.require(later["available"] > early["available"] and early["source_generation"] == later["source_generation"]
+                   and early["transcript_sha256"] == later["transcript_sha256"] == progress["transcript_sha256"],
+                   "progressive_zip_same_selection_after_more_clips")
+    report["step"] = "progressive_save_creator_caption_revision"
+    response = submit_quick_caption_correction(page, editor, 0, EDIT, portal.PUBLIC + f"/jobs/{job}/clips/{first['file']}/captions")
+    saved = response.json()
+    portal.require(saved["revision"] == initial["revision"] + 1 and saved["cues"][0] == {**initial["cues"][0], "text": EDIT}
+                   and saved["cues"][1:] == initial["cues"][1:] and saved["status"] in {"queued", "rendering", "completed"},
+                   "progressive_creator_revision_saved")
+    terminal_job, ended = terminal(page, job, progressive=True)
+    edited = portal.caption_output(page, job, first["file"], initial["output"]["id"], timeout=TIMEOUT)
+    portal.require(edited["revision"] == saved["revision"] and edited["cues"] == saved["cues"],
+                   "progressive_creator_revision_persisted")
+    first["correction"] = {"revision": edited["revision"], "status_after_save": saved["status"],
+                           "after_process": saved.get("after_process") is True}
+    report["step"] = "progressive_reopen_saved_caption_in_narrow_view"
+    portal.logout(page)
+    owned(page, actor, args.commit)
+    portal.open_saved_job(page, job)
+    page.set_viewport_size({"width": 390, "height": 844})
+    card.get_by_role("button", name="Corregir texto", exact=True).click()
+    text.wait_for()
+    portal.require(text.input_value() == EDIT, "progressive_saved_correction_after_relogin")
+    page.screenshot(path=directory / "progressive-editor-narrow.png")
+    portal.check(report, "progressive_first_available_play_download_and_saved_edit")
+    portal.check(report, "progressive_zip_exact_before_and_after_later_publications")
+    return observed_case(terminal_job, first, timestamps, ended)
+
+
+def compare_batch(baseline_receipt, case, report):
+    baseline_case = baseline_receipt["case"]
+    first, batch_first = case["first"], baseline_case["first"]
+    for key in ("transcript_sha256", "options_sha256", "ranges"):
+        portal.require(case[key] == baseline_case[key], "progressive_identical_batch_plan_and_transcript")
+    for extension in ("srt", "vtt"):
+        portal.require(first["files"][extension] == batch_first["files"][extension],
+                       "progressive_identical_batch_subtitles")
+    portal.require(first["file"] == batch_first["file"] and first["media"] == batch_first["media"],
+                   "progressive_comparable_batch_output")
+    old, new = baseline_case["portal_timing"], case["portal_timing"]
+    baseline_worker = baseline_case["processing_receipt"]["timestamps"]
+    progressive_worker = case["processing_receipt"]["timestamps"]
+    progress = case["progress"]
+    report["performance_comparison"] = {
+        "baseline_commit": baseline_receipt["commit"],
+        "load_to_first_playable_seconds": {"batch": old["upload_to_first_playing_seconds"],
+                                          "progressive": new["upload_to_first_playing_seconds"]},
+        "load_to_all_seen_seconds": {"batch": old["upload_to_terminal_seen_seconds"],
+                                     "progressive": new["upload_to_terminal_seen_seconds"]},
+        "claim_to_first_confirmed_seconds": {
+            "batch": None,
+            "progressive": round(progress["first_available_at"] - progressive_worker["claim_epoch"], 3),
+        },
+        "claim_to_last_confirmed_seconds": {
+            "batch": None,
+            "progressive": round(progress["last_available_at"] - progressive_worker["claim_epoch"], 3),
+        },
+        "batch_claim_to_files_uploaded_seconds": round(
+            baseline_worker["upload_complete_observed_epoch"] - baseline_worker["claim_epoch"], 3),
+        "worker_wait_seconds": {"batch": baseline_case["wait_for_claim_seconds"], "progressive": case["wait_for_claim_seconds"]},
+        "first_mp4_sha256_equal": first["files"]["mp4"] == batch_first["files"]["mp4"],
+    }
+    portal.check(report, "progressive_same_original_transcript_ranges_style_and_subtitles")
+
+
+def parallel_acceptance(browser, args, state, source, report):
+    actors = state["actors"]
+    with capacity.creator_pages(browser, args, [actor["account"] for actor in actors]) as (pages, transfers):
+        cases, owner_by_label = [], {}
+        for index, (actor, page, transfer) in enumerate(zip(actors, pages, transfers, strict=True), 1):
+            user = capacity.facts(page, "/auth/me")["user"]
+            portal.require(user["id"] == actor["owner_id"] and user["is_admin"] is False, "progressive_concurrent_normal_owner")
+            label = f"creator_{index}"
+            owner_by_label[label] = actor
+            cases.append(capacity.Case(label, capacity.Fixture(args.video, source["bytes"], source["duration"]), page, transfer))
+        report["cases"] = {}
+        skew = capacity.wait_for_uploads(
+            cases, report, remember_reservation=lambda label, job: remember_job(args, state, owner_by_label[label], "parallel", job)
+        )
+        deadline = monotonic() + TIMEOUT
+        while True:
+            snapshot = capacity.sample(cases, report)
+            report["parallel_last_observation"] = snapshot
+            if all(case.last_job.get("processing_claim_at") and case.last_job["status"] in ACTIVE for case in cases):
+                break
+            portal.require(not any(case.completed_at for case in cases) and monotonic() < deadline,
+                           "progressive_three_active_owners_overlap")
+            pages[0].wait_for_timeout(capacity.POLL_MS)
+        for owner in cases:
+            for other in cases:
+                if owner is not other:
+                    base = f"/jobs/{other.job_id}"
+                    portal.require(all(portal.browser_get(owner.page, base + suffix)["status"] in {403, 404}
+                                       for suffix in ("", "/source", "/clips/clip_01.mp4", "/deletion")),
+                                   "progressive_other_owners_isolated")
+        target = cases[-1]
+        activity = capacity.facts(target.page, f"/jobs/{target.job_id}")
+        portal.require(activity["status"] in ACTIVE, "progressive_delete_while_work_active")
+        removal = deletion.confirm_deletion(target.page, target.job_id)
+        deletion.finish_deletion(target.page, target.job_id)
+        capacity.wait_for_completion(cases[:-1], report, TIMEOUT)
+        for case in cases[:-1]:
+            portal.require(case.last_job["clip_progress"]["outcome"] == "complete" and case.last_job["clips"],
+                           "progressive_other_creators_remain_operational")
+        deletion.check_removed(target.page, target.job_id, artifacts=("/clips/clip_01.mp4",))
+        report["parallel"] = {
+            "activation_skew_seconds": skew, "portal_observation": snapshot,
+            "jobs": [case.job_id for case in cases],
+            "claims": [case.last_job.get("processing_claim_at") for case in cases],
+            "deleted": {"id": target.job_id, "while": activity["status"], "click_to_removal_seconds": removal,
+                        "remained_unavailable_after_other_projects_finished": True},
+        }
+        for page in pages:
+            portal.logout(page)
+    portal.check(report, "progressive_three_claimed_creators_isolation_and_active_removal")
+
+
+def unfinished_portal(page):
+    try:
+        return page.evaluate("""() => ({
+            job_status: document.querySelector('#job-status')?.textContent?.slice(0, 200) || '',
+            card_states: [...document.querySelectorAll('#clip-list article')].map(card => ({
+                clip: card.dataset.clipFile,
+                state: card.dataset.clipStatus || null,
+                player: Boolean(card.querySelector('video')),
+            })),
+            editor_open: document.querySelector('#clip-caption-editor')?.hidden === false,
+            zip_visible: document.querySelector('#clip-zip-actions')?.hidden === false,
+        })""")
+    except Exception:
+        return {"snapshot_available": False}
+
+
+def acceptance(browser, args, admin, report):
+    report["step"] = "progressive_comparable_creator"
+    state = load_state(args.state)
+    source = fixture(args.video)
+    actor = state["actors"][0]
+    baseline_receipt = json.loads(portal.shared_http.read_private(args.report.parent / "browser-progressive-baseline.json"))
+    portal.require(baseline_receipt["phase"] == "progressive-baseline" and baseline_receipt["status"] == "passed"
+                   and baseline_receipt["commit"] == state["baseline_commit"] and args.commit != state["baseline_commit"]
+                   and baseline_receipt["fixture"] == source and state["fixture_sha256"] == source["sha256"]
+                   and baseline_receipt["case"]["id"] == actor["projects"]["batch"],
+                   "progressive_successful_baseline_same_fixture_and_owner")
+    with portal.browser_page(browser, storage=True) as page:
+        owned(page, actor, args.commit)
+        try:
+            case = observe_progressive(page, args, state, actor, source, report)
+        except Exception:
+            report["unfinished_portal"] = unfinished_portal(page)
+            raise
+        report.update(fixture=source, case=case)
+        compare_batch(baseline_receipt, case, report)
+        portal.logout(page)
+    report["step"] = "progressive_three_creators"
+    parallel_acceptance(browser, args, state, source, report)
+    report["synthetic_owners"] = [actor["owner_id"] for actor in state["actors"]]
+    report["synthetic_projects"] = [job for actor in state["actors"] for job in actor["projects"].values()]
+    report["openai_provider_calls"] = 0
+
+
+def cleanup(browser, args, admin, report):
+    report["step"] = "progressive_cleanup"
+    state = load_state(args.state)
+    actors = state["actors"]
+    with portal.browser_page(browser) as administrator:
+        portal.login(administrator, admin, args.commit)
+        users = {user["username"]: user for user in capacity.facts(administrator, "/auth/users")["users"]}
+        retired, deactivated, active_accounts = [], [], []
+        for actor in actors:
+            name, owner = actor["account"]["username"], actor["owner_id"]
+            user = users.get(name)
+            if user is None and owner is None:
+                continue
+            portal.require(user is not None and user["is_admin"] is False and owner in {None, user["id"]},
+                           "progressive_cleanup_exact_synthetic_owner")
+            if user["is_active"]:
+                actor["owner_id"] = user["id"]
+                save_state(args.state, state)
+                with portal.browser_page(browser) as page:
+                    owned(page, actor, args.commit)
+                    for job in actor["projects"].values():
+                        response = portal.browser_get(page, f"/jobs/{job}")
+                        if response["status"] == 200:
+                            body = response["body"]
+                            portal.require(body["id"] == job and body["source_filename"] == FIXTURE_NAME
+                                           and body["source_bytes"] == state["fixture_bytes"],
+                                           "progressive_cleanup_exact_synthetic_fixture")
+                            deletion.request_deletion(page, job)
+                        deletion.check_removed(page, job, artifacts=("/clips/clip_01.mp4",))
+                        if job not in actor["retired"]:
+                            actor["retired"].append(job)
+                            save_state(args.state, state)
+                    portal.logout(page)
+                active_accounts.append(actor["account"])
+            portal.require(set(actor["retired"]) == set(actor["projects"].values()),
+                           "progressive_cleanup_tombstones_verified")
+            retired.extend(actor["retired"])
+            deactivated.append(user["id"])
+        if active_accounts:
+            portal.deactivate_accounts(administrator, active_accounts)
+        after = {user["id"]: user for user in capacity.facts(administrator, "/auth/users")["users"]}
+        portal.require(all(after[identity]["is_active"] is False for identity in deactivated),
+                       "progressive_synthetic_deactivation_persisted")
+        portal.logout(administrator)
+    report.update(synthetic_projects_logically_deleted=retired, synthetic_accounts_deactivated=deactivated)
+    portal.check(report, "progressive_exact_synthetic_projects_and_accounts_cleaned")

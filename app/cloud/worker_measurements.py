@@ -169,11 +169,15 @@ def _local_startup_seconds():
     return timings
 
 
+def _recorded_task(directory, task):
+    kind = "process" if task["kind"] == "clip_process" else task["kind"]
+    return _metrics(directory / task["job_id"] / "metrics" / f"{kind}-{task['item_id']}.json")
+
+
 def completed_receipt(directory, task, timings):
     """Capture a completed task's timings within the same publication fence."""
     directory = Path(directory)
-    metrics_path = directory / task["job_id"] / "metrics" / f"{task['kind']}-{task['item_id']}.json"
-    metrics = _metrics(metrics_path)
+    metrics = _recorded_task(directory, task)
     # Cross-process timestamps come from UTC wall time. In-process durations
     # use monotonic clocks. A claim by an existing supervisor may have no
     # measured Cloud Run dispatch for the task.
@@ -227,8 +231,7 @@ class WorkerMeasurements:
     def receipt(self, status):
         self.sample()
         task = self.task
-        metrics = self.directory / task["job_id"] / "metrics" / f"{task['kind']}-{task['item_id']}.json"
-        task_metrics = _metrics(metrics)
+        task_metrics = _recorded_task(self.directory, task)
         stages = _timings(task_metrics.get("stage_seconds")) | _timings(_metrics(self.directory / "worker-stages.json"))
         return {
             "event": "worker_resources", "execution": self.execution, "job_id": task["job_id"],

@@ -23,6 +23,7 @@ from .cloud.migrate_translation import translation_schema_ready
 from .cloud.migrate_pauses import pause_schema_ready
 from .cloud.migrate_audio_edits import audio_edit_schema_ready
 from .cloud.migrate_formats import formats_schema_ready
+from .cloud.migrate_progressive import progressive_schema_ready
 from .cloud.migrate_word_highlight import caption_highlight_schema_ready
 from .cloud.pilot import router as pilot_router
 from .cloud.router import reconcile_project_cleanups, router as media_router
@@ -166,6 +167,7 @@ def health():
                     and pause_schema_ready(connection)
                     and audio_edit_schema_ready(connection)
                     and formats_schema_ready(connection)
+                    and progressive_schema_ready(connection)
                     and database_ready()):
                 return {"status": "ok", "profile": "int-beta"}
     except (SQLAlchemyError, AuthConfigurationError):

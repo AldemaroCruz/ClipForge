@@ -191,11 +191,13 @@ def _read_with_retry(url, **options):
         return request("GET", url, **options)
 
 
-def _recover_upload(name, size, content_type, md5):
-    """Verify the exact live object after losing a create-only POST response."""
+def _recover_upload(name, size, content_type, md5, *, expected_generation=None):
+    """Verify immutable content metadata, optionally against a known generation."""
+    params = {"fields": "name,generation,size,contentType,contentEncoding,md5Hash"}
+    if expected_generation is not None:
+        params["generation"] = expected_generation
     try:
-        response = _read_with_retry(object_url(name), timeout=(4, 10),
-                                    params={"fields": "name,generation,size,contentType,contentEncoding,md5Hash"})
+        response = _read_with_retry(object_url(name), timeout=(4, 10), params=params)
     except ObjectMissing:
         return None
     try:
@@ -203,6 +205,7 @@ def _recover_upload(name, size, content_type, md5):
         generation = item["generation"]
         if (item["name"] != name or not isinstance(generation, str)
                 or not re.fullmatch(r"[1-9][0-9]{0,30}", generation)
+                or (expected_generation is not None and generation != expected_generation)
                 or item["size"] != str(size) or item["contentType"] != content_type
                 or item.get("contentEncoding")
                 or base64.b64decode(item["md5Hash"], validate=True) != md5):
@@ -231,7 +234,7 @@ def _publish_upload(url, name, source, size, content_type):
         close(response)
 
 
-def upload(name, source, content_type, *, reuse_identical=False):
+def upload(name, source, content_type, *, reuse_identical=False, verify_generation=False):
     cfg = settings()
     source.seek(0)
     digest = hashlib.sha256()
@@ -254,6 +257,10 @@ def upload(name, source, content_type, *, reuse_identical=False):
                 if attempt:
                     raise
                 continue
+        else:
+            if verify_generation and _recover_upload(
+                    name, size, content_type, checksum.digest(), expected_generation=generation) is None:
+                raise StorageError("Uploaded generation does not exist")
         return {"name": name, "generation": generation, "bytes": size,
                 "sha256": digest.hexdigest(), "content_type": content_type}
 

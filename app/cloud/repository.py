@@ -28,10 +28,20 @@ def packed(value):
 
 
 FORMAT_TASK = "format_render"
+PROGRESSIVE_TASK = "clip_process"
 
 
 def task_document_kind(kind):
-    return {"process": "job", FORMAT_TASK: "export"}.get(kind, kind)
+    return {"process": "job", PROGRESSIVE_TASK: "job", FORMAT_TASK: "export"}.get(kind, kind)
+
+
+def has_available_media(job):
+    return job.get("status") == "completed" or bool(job.get("clip_progress") and job.get("clips"))
+
+
+def automatic_processing(job):
+    return (job.get("progressive_auto") is True
+            and job["status"] in {"queued", "validating", "transcribing", "rendering", "running"})
 
 
 def _presentation_metadata(kind, item, *, read=False):
@@ -163,7 +173,7 @@ def remember_request(c, owner, key, fingerprint, job_id, kind, item_id):
               {"o": owner, "k": key, "f": fingerprint, "j": job_id, "t": kind, "i": item_id})
 
 
-def admit_beta(c, owner, current_job="", *, caption_job=""):
+def admit_beta(c, owner, current_job="", *, caption_job="", after_process=""):
     # Only an active owner can use a pending upload to start processing.
     # Already queued work and live task leases still consume capacity.
     c.execute(text("SELECT pg_advisory_xact_lock(:lock)"), {"lock": BETA_ADMISSION_LOCK})
@@ -171,6 +181,7 @@ def admit_beta(c, owner, current_job="", *, caption_job=""):
         WITH candidates AS (
           SELECT p.owner_id,
                  CASE WHEN d.payload->'clip_captions'=CAST('true' AS jsonb)
+                        OR d.payload->'after_process'=CAST('true' AS jsonb)
                       THEN d.job_id ELSE d.id END AS slot
           FROM cloud_documents d JOIN auth_projects p ON p.id=d.job_id
           JOIN auth_users u ON u.id=p.owner_id
@@ -179,6 +190,7 @@ def admit_beta(c, owner, current_job="", *, caption_job=""):
             AND (d.payload->'pilot'=CAST('true' AS jsonb)
                  OR (d.kind='export' AND d.payload->'format_pending'=CAST('true' AS jsonb)))
             AND p.deletion_started_at IS NULL AND d.job_id<>:j
+            AND NOT (d.kind='job' AND d.id=:after_process)
             AND NOT (d.job_id=:caption AND COALESCE(d.payload->'clip_captions'=CAST('true' AS jsonb),false))
             AND (
             d.payload->>'status' IN ('queued','validating','transcribing','rendering','running')
@@ -192,7 +204,7 @@ def admit_beta(c, owner, current_job="", *, caption_job=""):
           WHERE p.deletion_started_at IS NOT NULL AND t.kind<>'delete'
             AND t.status='cancelled' AND t.lease_until>clock_timestamp())
         SELECT count(DISTINCT slot),count(DISTINCT slot) FILTER (WHERE owner_id=:o) FROM candidates
-        """), {"o": owner, "j": current_job, "caption": caption_job}).one()
+        """), {"o": owner, "j": current_job, "caption": caption_job, "after_process": after_process}).one()
     if own:
         raise HTTPException(409, "Ya tienes una carga o un procesamiento pendiente. Continúa desde Tus trabajos.")
     if active >= BETA_MAX_ACTIVE:

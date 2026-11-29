@@ -107,7 +107,7 @@ def _source(connection, job, ref, workspace, *, for_pauses=False):
     project = job["payload"]
     job_id = project["id"]
     original = _source_asset(job, workspace)
-    if project.get("status") != "completed":
+    if not repo.has_available_media(project):
         raise HTTPException(409, "El proyecto todavía no tiene un original disponible.")
     selection = None
     if ref.kind == "automatic":

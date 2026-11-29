@@ -168,10 +168,11 @@ def start_job(job_id: str, request: Request):
                 repo.admit_beta(connection, principal.id, current_job=job_id)
                 _original(principal, item)  # Check expiry again after GCS and the admission lock.
                 item["status"] = "queued"
+                item["progressive_auto"] = True
                 if item.get("upload_tracking") is True:
                     connection.execute(text("DELETE FROM cloud_upload_sessions WHERE job_id=:j"), {"j": job_id})
                 repo.update_document(connection, job_id, "job", item, manifest={"input.mp4": original})
-                repo.enqueue(connection, job_id, "process", job_id)
+                repo.enqueue(connection, job_id, repo.PROGRESSIVE_TASK, job_id)
     if mismatch:
         if too_large:
             raise HTTPException(413, UPLOAD_SIZE_ERROR)
@@ -185,11 +186,18 @@ def retry_job(job_id: str, request: Request):
     with get_engine().begin() as connection:
         document = repo.beta_document(connection, principal, job_id)
         item = document["payload"]
-        if item["status"] == "failed":
+        partial = item.get("clip_progress", {}).get("outcome") == "partial"
+        if item["status"] == "failed" or partial:
             if not item.get("retryable") or "input.mp4" not in document["manifest"]:
                 raise HTTPException(409, "Este trabajo no se puede reintentar. Puedes subir otro video.")
             repo.admit_beta(connection, principal.id)
-            repo.retry_beta(connection, job_id, item)
+            if item.get("progressive_auto") is True:
+                from .progressive import retry
+
+                retry(connection, job_id, document)
+                item = repo.document(job_id, connection=connection)["payload"]
+            else:
+                repo.retry_beta(connection, job_id, item)
         elif not item.get("retry_count"):
             raise HTTPException(409, "Reintentar sólo está disponible para fallos recuperables.")
     return _dispatch(item) if item["status"] == "queued" else item

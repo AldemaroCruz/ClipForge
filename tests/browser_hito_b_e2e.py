@@ -80,7 +80,8 @@ class BrowserHitoBTest(unittest.TestCase):
                       "translated_drafts": {},
                       "publications": {}, "publication_writes": [], "publication_previews": [], "publication_requests": [],
                       "saved_style": None, "framing_source": None, "source_reads": 0,
-                      "zip_requests": [], "zip_stale": False, "logo": None, "logo_versions": {}}
+                      "zip_requests": [], "zip_stale": False, "logo": None, "logo_versions": {},
+                      "clip_plan": None, "clip_retries": []}
         self.context = self.browser.new_context(service_workers="block")
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.handle)
@@ -145,7 +146,11 @@ class BrowserHitoBTest(unittest.TestCase):
             count = len(params["selection"])
             result = ({"detail": "La edición cambió."} if stale
                       else {"clips": count, "bytes": count * 2048, "max_bytes": 128 * 1024**2})
-            route.fulfill(status=409 if stale else 200, content_type="application/json", body=json.dumps(result))
+            response = {"status": 409 if stale else 200, "content_type": "application/json", "body": json.dumps(result)}
+            if self.state.pop("defer_zip", False):
+                self.state["zip_response"] = (route, response)
+                return
+            route.fulfill(**response)
             return
         if path == f"/jobs/{JOB}/publication/file":
             params = parse_qs(parsed.query)
@@ -275,11 +280,23 @@ class BrowserHitoBTest(unittest.TestCase):
             self.state["starts"].append(path)
             self.state["status"] = "queued"
             return {"id": JOB, "status": "queued", "dispatch_status": "pending"}, 202
+        if path == f"/beta/jobs/{JOB}/retry" and method == "POST" and self.state["clip_plan"]:
+            progress = self.clip_progress()
+            self.assertTrue(progress["retryable"])
+            self.assertEqual({}, request.post_data_json)
+            self.state["clip_retries"].append([item["id"] for item in progress["items"] if item["status"] == "failed"])
+            self.state["clip_plan"] = {file: "pending" if state == "failed" else state
+                                       for file, state in self.state["clip_plan"].items()}
+            self.state["status"] = "rendering"
+            return {"id": JOB, "status": "queued"}, 202
         if path == "/projects":
             state = self.state["status"]
             projects = []
             if state not in {None, "deleted"}:
                 projects.append({"id": JOB, "status": state, "title": "Video de prueba"})
+                if self.state["clip_plan"]:
+                    progress = self.clip_progress()
+                    projects[-1]["clip_progress"] = {key: value for key, value in progress.items() if key != "items"}
             if self.state.get("other_project"):
                 projects.append({"id": OTHER_JOB, "status": "completed", "title": "Otro video"})
             return {"projects": projects, "has_more": False}, 200
@@ -302,13 +319,19 @@ class BrowserHitoBTest(unittest.TestCase):
             if self.state["caption"]:
                 caption = self.state["caption"]
                 clip.update(start=caption["start"], end=caption["end"],
-                            captions={key: caption[key] for key in ("status", "output", "revision")})
+                            captions={key: caption[key] for key in ("status", "output", "revision", "after_process")
+                                      if key in caption})
             clips = [clip] if state == "completed" else []
             if self.state.get("sibling_clip"):
                 clips.append(self.state["sibling_clip"])
+            progress = self.clip_progress()
+            if progress:
+                clips = [clip if item["id"] == CLIP else self.progressive_sibling(item["id"])
+                         for item in progress["items"] if item["status"] == "available"]
             return {"id": JOB, "status": state, "pilot": True,
                     "media": {"duration_seconds": self.state.get("duration", 426.55)},
                     "clips": clips,
+                    **({"clip_progress": progress, "retryable": progress["retryable"]} if progress else {}),
                     "caption_style": self.state["project_caption"]}, 200
         if path == f"/jobs/{JOB}/clips/{CLIP}/captions" and self.state["caption"]:
             caption = self.state["caption"]
@@ -318,6 +341,8 @@ class BrowserHitoBTest(unittest.TestCase):
                 self.state["caption_updates"].append(update)
                 caption.update(style=update["style"], cues=update["cues"], revision=caption["revision"] + 1,
                                status="queued" if update.get("render", True) else "draft", output=None)
+                if self.state["clip_plan"] and self.state["status"] == "rendering" and caption["status"] == "queued":
+                    caption["after_process"] = True
                 self.apply_mock_style(caption, update, "style")
                 return caption, 202
             return caption, 200
@@ -606,6 +631,150 @@ class BrowserHitoBTest(unittest.TestCase):
     def until_text(self, selector, contains):
         self.page.wait_for_function("""([selector, contains]) =>
             document.querySelector(selector).textContent.includes(contains)""", arg=[selector, contains])
+
+    def clip_progress(self):
+        plan = self.state["clip_plan"]
+        if not plan:
+            return None
+        counts = {status: list(plan.values()).count(status) for status in ("available", "pending", "failed")}
+        outcome = "processing" if self.state["status"] != "completed" else "partial" if counts["failed"] else "complete"
+        return {"total": len(plan), **counts, "outcome": outcome, "retryable": outcome == "partial",
+                "items": [{"id": file, "order": order, "status": status}
+                          for order, (file, status) in enumerate(plan.items(), 1)]}
+
+    @staticmethod
+    def progressive_sibling(file):
+        order = int(file[5:7])
+        return {"file": file, "start": 10 * order, "end": 25 * order,
+                "captions": {"revision": 1, "status": "completed",
+                             "output": {"id": f"{order:064x}", "mp4": f"/jobs/{JOB}/clips/{file}",
+                                        "burn_subtitles": False}}}
+
+    def prepare_progressive_fixture(self, plan):
+        base = f"/jobs/{JOB}/clips/{CLIP}"
+        style = {"burn_subtitles": True, "subtitle_font_size": 52, "subtitle_color": "#FFFFFF",
+                 "subtitle_position": "bottom", "subtitle_outline": 3}
+        self.state.update(status="rendering", clip_plan=plan, caption_preview_media=True,
+                          project_caption={"style": style.copy(), "revision": 1},
+                          caption={"start": 20, "end": 43, "duration": 23, "cues": self.cue_fixture(),
+                                   "style": style.copy(), "revision": 3, "status": "completed",
+                                   "output": {"id": "f" * 64, "mp4": base, "burn_subtitles": True,
+                                              "srt": base + "/subtitles/srt", "vtt": base + "/subtitles/vtt"}})
+
+    def test_automatic_clips_publish_without_resetting_playback_edits_or_zip(self):
+        second = "clip_02.mp4"
+        third = "clip_03.mp4"
+        self.prepare_progressive_fixture({CLIP: "pending", second: "pending", third: "pending"})
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.until_text("#job-status", "Preparando clips · 0 de 3 clips disponibles")
+        expect(self.page.locator("#clip-list video")).to_have_count(0)
+        self.state["clip_plan"][CLIP] = "available"
+        self.until_text("#job-status", "1 de 3 clips disponibles; preparando los restantes")
+        self.until_text("#project-list", "1 de 3 clips disponibles")
+        first = self.page.locator(f'[data-clip-file="{CLIP}"]')
+        expect(first).to_have_attribute("data-clip-status", "available")
+        expect(first.get_by_role("link", name="Descargar Clip 1 en MP4")).to_have_attribute(
+            "href", f"/jobs/{JOB}/clips/{CLIP}")
+        expect(first.get_by_role("link", name="Descargar WebVTT")).to_be_visible()
+        expect(self.page.locator("#editorial-heading")).to_have_text("Editar y exportar clips")
+        expect(self.page.locator("#editorial-selection")).to_be_hidden()
+        expect(self.page.locator("#mvp-editor")).to_be_visible()
+        player = first.locator("video")
+        player.evaluate("""async video => {
+            window.firstClipPlayer = video;
+            video.muted = true;
+            video.loop = true;
+            await video.play();
+        }""")
+        expect(player).to_have_js_property("paused", False)
+        self.assertGreater(player.evaluate("video => video.videoWidth"), 0)
+        selection = first.get_by_role("checkbox", name="Incluir Clip 1 en ZIP")
+        selection.check()
+        first.get_by_role("button", name="Editar subtítulos").click()
+        text = self.page.locator("#clip-caption-cues textarea")
+        text.fill("Edición en curso mientras se prepara el proyecto.")
+        self.page.locator('#clip-caption-cues [data-field="start"]').fill("1.250")
+        self.page.evaluate("""() => {
+            document.addEventListener('click', event => {
+                if (event.target instanceof HTMLAnchorElement && event.target.download === 'clipforge-clips.zip') {
+                    event.preventDefault();
+                    window.progressiveZip = event.target.href;
+                }
+            }, {capture: true});
+        }""")
+        self.state["defer_zip"] = True
+        self.page.locator("#clip-zip-download").click()
+        self.until_text("#clip-zip-status", "Comprobando los clips seleccionados")
+        text.evaluate("""input => {
+            window.firstCueInput = input;
+            input.focus();
+            input.setSelectionRange(3, 11);
+        }""")
+        self.state["clip_plan"][second] = "available"
+        self.until_text("#job-status", "2 de 3 clips disponibles; preparando los restantes")
+        self.assertEqual([CLIP, second, third], self.page.locator("#clip-list article").evaluate_all(
+            "cards => cards.map(card => card.dataset.clipFile)"))
+        self.assertTrue(player.evaluate("video => video === window.firstClipPlayer && !video.paused"))
+        self.assertTrue(text.evaluate("input => input === window.firstCueInput && input === document.activeElement"))
+        self.assertEqual([3, 11], text.evaluate("input => [input.selectionStart, input.selectionEnd]"))
+        expect(text).to_have_value("Edición en curso mientras se prepara el proyecto.")
+        expect(selection).to_be_checked()
+        expect(self.page.get_by_role("checkbox", name="Incluir Clip 2 en ZIP")).not_to_be_checked()
+        expect(self.page.locator(f'[data-clip-file="{third}"] video')).to_have_count(0)
+        route, response = self.state.pop("zip_response")
+        route.fulfill(**response)
+        self.until_text("#clip-zip-status", "Descarga iniciada para 1 clip.")
+        token = f"{CLIP}:3:" + "f" * 64
+        self.assertEqual([{"selection": [token], "inspect": ["1"]}], self.state["zip_requests"])
+        archive = urlsplit(self.page.evaluate("window.progressiveZip"))
+        self.assertEqual((f"/jobs/{JOB}/clips.zip", {"selection": [token]}),
+                         (archive.path, parse_qs(archive.query)))
+
+        self.page.locator("#clip-caption-save").click()
+        self.until_text("#clip-caption-status", "cuando se libere el turno de procesamiento")
+        self.assertEqual({"start": 1.25, "end": 3, "text": "Edición en curso mientras se prepara el proyecto."},
+                         self.state["caption"]["cues"][0])
+        self.state["clip_plan"][third] = "failed"
+        self.state["status"] = "completed"
+        self.until_text("#job-status", "Procesamiento finalizado · 2 de 3 clips disponibles · 1 clip con error")
+        expect(self.page.locator(f'[data-clip-file="{third}"]')).to_have_attribute("data-clip-status", "failed")
+        self.page.get_by_role("button", name="Recuperar clips pendientes").click()
+        self.until_text("#job-status", "2 de 3 clips disponibles; preparando los restantes")
+        self.assertEqual([[third]], self.state["clip_retries"])
+        self.state["clip_plan"][third] = "available"
+        self.state["status"] = "completed"
+        self.until_text("#job-status", "Procesamiento finalizado · 3 de 3 clips disponibles")
+        expect(text).to_have_value("Edición en curso mientras se prepara el proyecto.")
+        expect(self.page.get_by_role("button", name="Recuperar clips pendientes")).to_have_count(0)
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_partial_apply_all_confirms_only_available_revisions(self):
+        second = "clip_02.mp4"
+        self.prepare_progressive_fixture({CLIP: "available", second: "pending"})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.locator(f'[data-clip-file="{CLIP}"]').get_by_role("button", name="Editar subtítulos").click()
+        self.page.locator("#clip-caption-size").fill("77")
+        scope = []
+
+        def confirm_snapshot(dialog):
+            scope.append(dialog.message)
+            self.state["clip_plan"][second] = "available"
+            self.state["status"] = "completed"
+            dialog.accept()
+
+        self.page.once("dialog", confirm_snapshot)
+        self.page.get_by_role("button", name="Aplicar al clip disponible", exact=True).click()
+        self.until_text("#clip-caption-status", "Estilo guardado para los clips confirmados.")
+        self.assertIn("el clip disponible", scope[0])
+        self.assertIn("clips restantes conservarán sus ajustes iniciales", scope[0])
+        self.assertEqual([{"file": CLIP, "revision": 3}], self.state["caption_updates"][0]["clips"])
+        self.assertNotIn("cues", self.state["caption_updates"][0])
+        self.until_text("#job-status", "Procesamiento finalizado · 2 de 2 clips disponibles")
+        expect(self.page.locator('[data-clip-file="clip_02.mp4"]')).to_have_attribute("data-clip-status", "available")
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
 
     def test_creator_resumable_upload_reactivation_and_reload(self):
         self.page.goto(ORIGIN + "/")

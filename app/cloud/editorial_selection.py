@@ -107,8 +107,8 @@ def source_identity(job):
     item, manifest = job["payload"], job["manifest"]
     source, transcript = manifest.get("input.mp4"), manifest.get("transcript.json")
     duration = item.get("media", {}).get("duration_seconds")
-    if item.get("pilot") is not True or item.get("status") != "completed" or not source or not transcript:
-        raise HTTPException(409, "Necesitás un trabajo del piloto completado con transcripción guardada.")
+    if item.get("pilot") is not True or not repo.has_available_media(item) or not source or not transcript:
+        raise HTTPException(409, "Necesitás un trabajo del piloto con transcripción guardada y resultados disponibles.")
     if type(duration) not in {int, float} or not math.isfinite(duration) or not 0 < duration <= BETA_MAX_SECONDS:
         raise HTTPException(409, "El original no tiene una duración válida para analizar.")
     return {"source_generation": source["generation"], "transcript_generation": transcript["generation"],

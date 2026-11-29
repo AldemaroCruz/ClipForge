@@ -104,11 +104,33 @@
     });
   }
 
-  function selectJob(job) {
-    const eligible = job?.pilot === true && job.status === "completed" && idPattern.test(job.id)
+  function setSearchAvailability(state, canSearch) {
+    state.canSearch = canSearch;
+    el("heading").textContent = canSearch ? "Buscar momentos por tema" : "Editar y exportar clips";
+    el("draft-empty").textContent = canSearch ? "Elige una propuesta para crear un borrador."
+      : "Crea un borrador desde «Elegir fragmento del original».";
+    for (const part of ["config", "selection", "status"]) el(part).hidden = !canSearch;
+    if (!canSearch) {
+      clearTimeout(state.runTimer);
+      state.runSequence = (state.runSequence || 0) + 1;
+      resetConsent();
+      el("history").hidden = true;
+      el("results").hidden = true;
+    }
+  }
+
+  function selectJob(job, hasAvailable) {
+    const canSearch = job?.status === "completed";
+    const eligible = job?.pilot === true && (canSearch || hasAvailable) && idPattern.test(job.id)
       && Number.isFinite(job.media?.duration_seconds) && job.media.duration_seconds >= 1;
     const id = eligible ? job.id : null;
-    if ((view?.id ?? null) === id) return;
+    if ((view?.id ?? null) === id) {
+      if (view && view.canSearch !== canSearch) {
+        setSearchAvailability(view, canSearch);
+        if (canSearch && visible(view)) void loadSearch(view);
+      }
+      return;
+    }
     if (view) {
       clearTimers(view);
       view.controller.abort();
@@ -137,6 +159,7 @@
     view = id ? {id, duration: job.media.duration_seconds, options: job.options,
       controller: new AbortController()} : null;
     resetConsent();
+    if (view) setSearchAvailability(view, canSearch);
     panel.hidden = !view;
   }
 
@@ -150,7 +173,7 @@
   }
 
   function selectionControls(state) {
-    const available = state.config?.configured === true && state.context?.available === true;
+    const available = state.canSearch && state.config?.configured === true && state.context?.available === true;
     el("preview-button").disabled = !available || state.selectionBusy || state.analysisActive;
     el("brief").disabled = Boolean(state.selectionBusy);
     el("guidance").disabled = Boolean(state.selectionBusy);
@@ -160,14 +183,15 @@
   }
 
   async function loadAvailability(state) {
+    if (!state.canSearch) return;
     state.config = null;
     state.context = null;
     selectionControls(state);
     try {
       const config = await auth.json("/ai/config", {signal: state.controller.signal});
-      if (!visible(state)) return;
+      if (!visible(state) || !state.canSearch) return;
       const context = config.configured === true ? await request(state, "/selections/context") : null;
-      if (!visible(state)) return;
+      if (!visible(state) || !state.canSearch) return;
       state.config = config;
       state.context = context;
       const available = config.configured === true
@@ -186,7 +210,7 @@
     const state = view;
     const topic = el("brief").value.trim();
     const instructions = el("guidance").value.trim();
-    if (!state || el("preview-button").disabled) return;
+    if (!state?.canSearch || el("preview-button").disabled) return;
     if (!topic) {
       status(state, "Escribí un tema para preparar la búsqueda.");
       return;
@@ -200,7 +224,7 @@
         mode: "llm", topic, instructions, max_clips: Number(el("max-clips").value), min_seconds: 20, max_seconds: 60,
         window_start: 0, window_end: null,
       }));
-      if (!visible(state)) return;
+      if (!visible(state) || !state.canSearch) return;
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
         byte => byte.toString(16).padStart(2, "0")).join("");
       state.preview = {id, token: result.preview_token, spec: result.spec, retryOf};
@@ -224,7 +248,7 @@
 
   async function beginSelection() {
     const state = view;
-    if (!state || el("run").disabled) return;
+    if (!state?.canSearch || el("run").disabled) return;
     const preview = state.preview;
     state.selectionBusy = true;
     selectionControls(state);
@@ -234,7 +258,7 @@
         ...preview.spec, preview_token: preview.token, request_id: preview.id, consent: true,
         ...(preview.retryOf ? {retry_of: preview.retryOf} : {}),
       }));
-      if (!visible(state)) return;
+      if (!visible(state) || !state.canSearch) return;
       resetConsent();
       state.runId = item.id;
       await loadRuns(state);
@@ -258,6 +282,7 @@
   }
 
   async function loadRuns(state) {
+    if (!state.canSearch) return;
     clearTimeout(state.runTimer);
     const sequence = (state.runSequence || 0) + 1;
     state.runSequence = sequence;
@@ -1634,7 +1659,9 @@
       const exported = await request(state, "/drafts/" + item.id + "/exports", options);
       if (!visible(state)) return;
       status(state, exported.status === "completed" ? "La exportación ya está disponible."
-        : exported.status === "failed" ? (exported.error || "El render falló.") : "Exportación aprobada y en cola.", "draft-status");
+        : exported.status === "failed" ? (exported.error || "El render falló.")
+        : exported.after_process === true ? "Exportación en cola · espera el turno de este trabajo."
+        : "Exportación aprobada y en cola.", "draft-status");
       await loadExports(state);
     } catch (error) {
       status(state, error.message, "draft-status");
@@ -1749,6 +1776,7 @@
       if (include) card.append(include);
     } else {
       const message = item.status === "failed" ? (item.error || "La exportación falló.")
+        : item.status === "queued" && item.after_process === true ? "Exportación en cola · espera el turno de este trabajo."
         : item.status === "queued" ? "Exportación en cola." : "Generando clip.";
       card.append(node("p", message, "status"));
     }
@@ -1781,7 +1809,12 @@
   async function loadPanel(state, restoreDrafts) {
     if (restoreDrafts && visible(state)) await loadDrafts(state, true);
     if (visible(state)) await loadExports(state);
-    if (visible(state)) await loadAvailability(state);
+    if (visible(state)) await loadSearch(state);
+  }
+
+  async function loadSearch(state) {
+    if (!state.canSearch) return;
+    await loadAvailability(state);
     if (visible(state)) await loadRuns(state);
   }
 
@@ -1828,8 +1861,7 @@
   el("refresh").addEventListener("click", async () => {
     const state = view;
     if (!visible(state)) return;
-    await loadAvailability(state);
-    if (visible(state)) await loadRuns(state);
+    await loadSearch(state);
   });
   el("runs").addEventListener("change", event => {
     if (!view || !idPattern.test(event.target.value)) return;

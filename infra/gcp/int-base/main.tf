@@ -132,7 +132,7 @@ resource "google_compute_firewall" "postgres" {
   network                 = google_compute_network.int.name
   direction               = "INGRESS"
   priority                = 1000
-  source_ranges           = [var.run_subnet_cidr]
+  source_ranges           = ["10.80.0.0/26"]
   target_service_accounts = [data.google_service_account.existing["postgres"].email]
   allow {
     protocol = "tcp"

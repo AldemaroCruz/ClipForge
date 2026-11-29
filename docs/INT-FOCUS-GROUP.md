@@ -116,6 +116,17 @@ Para comentar el encuadre, indicá por escrito qué proporción y modo usaste, e
 
 Las escuchas de D00/D02, E01, E03 y E04 siguen abiertas. Si encontrás una diferencia al comparar la fuente y el resultado, anotá el tramo y qué escuchaste en cada uno. [D00/D02](https://github.com/AldemaroCruz/ClipForge/actions/runs/46153668496/artifacts/15267434009) · [E01](https://github.com/AldemaroCruz/ClipForge/actions/runs/46167894270/artifacts/15273392326) · [E03](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857) · [E04](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
 
+## Usar clips mientras se prepara el proyecto
+
+Este recorrido quedará disponible al promover CF-032 en INT.
+
+1. Subí un video en **Mis trabajos** y abrí su detalle. El estado indica cuántos clips están disponibles y cuántos quedan pendientes.
+2. En una tarjeta que muestre **Clip disponible**, podés reproducir o descargar el MP4, corregir subtítulos o guardar un borrador. Las tarjetas nuevas aparecen mientras seguís trabajando.
+3. Marcá los clips que quieras incluir en el ZIP. La descarga conserva las revisiones elegidas y los textos de publicación que marques. Si usás **Aplicar a todos** durante el procesamiento, confirmá la cantidad de clips disponibles que indica la interfaz.
+4. Si al finalizar quedan errores, **Reintentar clips pendientes** recupera los resultados que falten. Las tarjetas y variantes que ya guardaste siguen disponibles.
+
+Enviá cualquier comentario por escrito por el canal acordado. Indicá qué acción pudiste usar antes de terminar el proyecto y en qué paso encontraste una demora o pérdida de cambios. Las escuchas de D00/D02, E01, E03 y E04 siguen abiertas.
+
 ## Base de continuidad y reversión de logos
 
 | Componente | Pin aceptado |

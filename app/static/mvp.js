@@ -50,10 +50,10 @@
     disableControls(true);
   }
 
-  function selectJob(job) {
-    editDraft.hidden = job?.status !== "completed" || !window.ClipForgeEditorial;
+  function selectJob(job, hasAvailable) {
+    editDraft.hidden = !(job?.status === "completed" || hasAvailable) || !window.ClipForgeEditorial;
     const eligible = job?.pilot === true && idPattern.test(job.id)
-      && ["completed", "failed"].includes(job.status)
+      && (hasAvailable || ["completed", "failed"].includes(job.status))
       && Number.isFinite(job.media?.duration_seconds) && job.media.duration_seconds >= 1;
     const next = eligible ? job.id : null;
     if (next === jobId) return;
@@ -88,7 +88,7 @@
     const zip = window.ClipForgeZip;
     zip?.syncExports(id, "manual", exports);
     const signature = JSON.stringify(exports.map(item => [
-      item.id, item.status, item.start, item.end, item.retryable, item.archive_selection, item.archive_files,
+      item.id, item.status, item.start, item.end, item.retryable, item.after_process, item.archive_selection, item.archive_files,
     ]));
     if (signature === exportSignature) return;
     exportSignature = signature;
@@ -141,6 +141,7 @@
         if (include) article.append(include);
       } else {
         const label = item.status === "failed" ? "No se pudo generar este clip."
+          : item.status === "queued" && item.after_process === true ? "Clip en cola · espera el turno de este trabajo."
           : item.status === "queued" ? "Clip en cola." : "Generando clip…";
         article.append(text("p", label, "status"));
         if (item.status === "failed" && item.retryable === true) {
@@ -252,7 +253,8 @@
         const result = await auth.json(url(id, "/editor/exports"), request);
         if (!visible(id, view)) return;
         status.textContent = result.status === "completed" ? "El clip ya está disponible."
-          : result.status === "failed" ? "Este fragmento no pudo generarse." : "Clip manual en cola.";
+          : result.status === "failed" ? "Este fragmento no pudo generarse."
+          : result.after_process === true ? "Clip manual en cola · espera el turno de este trabajo." : "Clip manual en cola.";
         await refreshExports(id, view);
       } else {
         const valid = await auth.json(url(id, "/editor/range"), auth.payload(range));

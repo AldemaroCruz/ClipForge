@@ -66,7 +66,7 @@
       "cwe": 78,
       "line": 19,
       "context_sha256": "17ea74bb79ba96edc39a8382a97f22993b80cc4088b3e2717a98917c60c1dd5a",
-      "source_sha256": "688af125ffa466040eec72f5b7fac8c7eecb557c9d98f2a5de1f9f6bbe1e7e75",
+      "source_sha256": "ee2dc987c590e3335ae85df14eeb5675c6e7c311556a9cb9104d213b98aaa4bb",
       "reason": "Imports subprocess for the reviewed worker child, bounded waits and process-group termination."
     },
     {
@@ -75,9 +75,9 @@
       "severity": "LOW",
       "confidence": "HIGH",
       "cwe": 78,
-      "line": 366,
+      "line": 387,
       "context_sha256": "218a985e32d3d468184e18beeba5c6a5ab4c4a92738f5589dad71520409a4e3c",
-      "source_sha256": "688af125ffa466040eec72f5b7fac8c7eecb557c9d98f2a5de1f9f6bbe1e7e75",
+      "source_sha256": "ee2dc987c590e3335ae85df14eeb5675c6e7c311556a9cb9104d213b98aaa4bb",
       "reason": "A fixed Python interpreter and worker module run without a shell. The child validates the UUID and fence from the claimed PostgreSQL task. The supervisor adds a path it allocated in private scratch to the inherited environment."
     },
     {
@@ -88,7 +88,7 @@
       "cwe": 377,
       "line": 40,
       "context_sha256": "0efe935ca8a29845fb3caad89d0989ee45c5286fab44f8c5106bc737c4b9aef6",
-      "source_sha256": "a0515b4c30de1f63f265e399b7b77f802acd44e373b5fffb994f5611dd771d01",
+      "source_sha256": "c08d7e48b024e8484bbbacd6d3c03116e2f2b6fa00609d75a03afaeb7960589b",
       "reason": "The beta worker sets its exclusively created private TemporaryDirectory as CLIPFORGE_DATA_DIR before importing main. The public and private beta HTTP entrypoints do not mount app.main."
     },
     {

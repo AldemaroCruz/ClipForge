@@ -18,10 +18,10 @@ variable "machine_type" {
 
 variable "run_subnet_cidr" {
   type    = string
-  default = "10.80.0.0/26"
+  default = "10.80.0.0/25"
   validation {
-    condition     = can(cidrnetmask(var.run_subnet_cidr)) && can(regex("^10\\.80\\.[0-9]+\\.0/(24|25|26)$", var.run_subnet_cidr))
-    error_message = "Cloud Run Direct VPC requires a private dedicated /26 or larger subnet."
+    condition     = can(cidrnetmask(var.run_subnet_cidr)) && can(regex("^10\\.80\\.0\\.0/(24|25)$", var.run_subnet_cidr))
+    error_message = "The INT Run primary range must keep its existing /25 capacity and network address."
   }
 }
 

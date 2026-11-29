@@ -198,6 +198,89 @@ def process(job_id: str) -> None:
         _process(job_id, recorder)
 
 
+def transcribe_automatic(source, job, validated, recorder, *, pilot):
+    native_alignment = None
+    if pilot:
+        result = transcribe_pilot(source, validated["duration_seconds"], recorder)
+        segs, language = result.segments, result.language
+        if write_alignment(source.parent / ALIGNMENT_FILE, result.alignment):
+            native_alignment = result.alignment
+        job["analysis_seconds"] = round(result.decoded_seconds, 2)
+        job["speech_until_seconds"] = round(max((s["end"] for s in segs), default=0.0), 2)
+    else:
+        from faster_whisper import WhisperModel
+
+        recorder.phase("model_load")
+        model = WhisperModel(resolve_model(), device="cpu", compute_type="int8")
+        recorder.phase("transcription")
+        segments, info = model.transcribe(str(source), beam_size=1, vad_filter=True)
+        segs = [{"start": s.start, "end": s.end, "text": s.text.strip()}
+                for s in segments if s.text.strip()]
+        language = info.language
+    write_json_atomic(source.parent / "transcript.json", segs)
+    if not segs:
+        raise MediaValidationError("NO_SPEECH_DETECTED", "No se detectó voz transcribible en el video. Hay una pista de audio, pero podría contener silencio, música o voz poco clara. Prueba una conversación audible de 1–3 minutos.", job["media"])
+    job["language"] = language
+    return segs, native_alignment
+
+
+def automatic_ranges(segs, job, recorder):
+    recorder.phase("selection")
+    chosen = select_clips(segs)
+    if not chosen:
+        raise MediaValidationError("NO_CLIP_WINDOWS", "No se encontraron ventanas de voz de entre 20 y 60 segundos. Se obtuvo una transcripción, pero no alcanza el rango del selector actual. Prueba una conversación más larga.", job["media"])
+    return chosen
+
+
+def automatic_options(job, native_alignment, *, pilot):
+    options = Presentation.model_validate(job.get("options", {}))
+    aligned = None
+    if pilot:
+        from .cloud.clip_captions import project_presentation
+        options = project_presentation(job)
+        if options.subtitle_highlight_enabled:
+            from .cloud import word_highlight
+
+            aligned = word_highlight.local_alignment(native_alignment, job["media"]["duration_seconds"])
+    return options, aligned
+
+
+def render_automatic_clip(folder, job, clip, index, total, segs, options, aligned, recorder, *,
+                          pilot, logo=None, logo_path=None):
+    filename = f"clip_{index:02}.mp4"
+    output = folder / filename
+    cues = cues_from_segments(segs, clip["start"], clip["end"])
+    render_options = options
+    if pilot and not cues:
+        render_options = options.model_copy(update={"burn_subtitles": False})
+    highlight_options = {}
+    if aligned:
+        from .cloud import word_highlight
+
+        highlights = word_highlight.plan(cues, clip["start"], clip["end"], aligned)
+        clip["word_highlight"] = highlights
+        highlight_options["word_highlight"] = highlights
+    LOGGER.info("Job %s: renderizando clip %s/%s (%s)", job["id"], index, total, options.framing)
+    render_started = time.monotonic()
+    highlighted = render_clip(
+        folder / "input.mp4", output, start=clip["start"], end=clip["end"],
+        options=render_options, cues=cues, video_index=job["media"]["video_stream_index"],
+        threads=FFMPEG_THREADS, runner=ffmpeg, pilot=pilot,
+        logo=logo, logo_path=logo_path, **highlight_options,
+    )
+    recorder.clip_rendered(render_started)
+    if highlighted is True:
+        clip["word_highlight_rendered"] = True
+    clip["cues"] = cues
+    clip["options"] = render_options.model_dump()
+    clip["file"] = filename
+    if logo is not None:
+        clip["logo"] = logo.model_dump()
+    if pilot:
+        clip["caption_rendered"] = True
+    return clip
+
+
 def _process(job_id: str, recorder: Recorder | None = None, *,
              validated_media: dict[str, Any] | None = None,
              logo: LogoPlacement | None = None, logo_path: Path | None = None) -> None:
@@ -226,74 +309,16 @@ def _process(job_id: str, recorder: Recorder | None = None, *,
         job["status"] = "transcribing"
         persist(job_id, job)
         LOGGER.info("Job %s: cargando Whisper y transcribiendo", job_id)
-        native_alignment = None
-        if validated_media is not None:
-            result = transcribe_pilot(source, validated["duration_seconds"], recorder)
-            segs, language = result.segments, result.language
-            if write_alignment(folder / ALIGNMENT_FILE, result.alignment):
-                native_alignment = result.alignment
-            job["analysis_seconds"] = round(result.decoded_seconds, 2)
-            job["speech_until_seconds"] = round(max((s["end"] for s in segs), default=0.0), 2)
-        else:
-            from faster_whisper import WhisperModel
-
-            recorder.phase("model_load")
-            model = WhisperModel(resolve_model(), device="cpu", compute_type="int8")
-            recorder.phase("transcription")
-            segments, info = model.transcribe(str(source), beam_size=1, vad_filter=True)
-            segs = [{"start": s.start, "end": s.end, "text": s.text.strip()}
-                    for s in segments if s.text.strip()]
-            language = info.language
-        write_json_atomic(folder / "transcript.json", segs)
-        if not segs:
-            raise MediaValidationError("NO_SPEECH_DETECTED", "No se detectó voz transcribible en el video. Hay una pista de audio, pero podría contener silencio, música o voz poco clara. Prueba una conversación audible de 1–3 minutos.", job["media"])
+        pilot = validated_media is not None
+        segs, native_alignment = transcribe_automatic(source, job, validated, recorder, pilot=pilot)
         job["status"] = "rendering"
-        job["language"] = language
         persist(job_id, job)
-        recorder.phase("selection")
-        chosen = select_clips(segs)
-        if not chosen:
-            raise MediaValidationError("NO_CLIP_WINDOWS", "No se encontraron ventanas de voz de entre 20 y 60 segundos. Se obtuvo una transcripción, pero no alcanza el rango del selector actual. Prueba una conversación más larga.", job["media"])
+        chosen = automatic_ranges(segs, job, recorder)
         recorder.phase("render")
-        options = Presentation.model_validate(job.get("options", {}))
-        aligned = None
-        if validated_media is not None:
-            from .cloud.clip_captions import project_presentation
-            options = project_presentation(job)
-            if options.subtitle_highlight_enabled:
-                from .cloud import word_highlight
-
-                aligned = word_highlight.local_alignment(native_alignment, validated["duration_seconds"])
+        options, aligned = automatic_options(job, native_alignment, pilot=pilot)
         for index, clip in enumerate(chosen, 1):
-            filename = f"clip_{index:02}.mp4"
-            output = folder / filename
-            cues = cues_from_segments(segs, clip["start"], clip["end"])
-            render_options = options
-            if validated_media is not None and not cues:
-                render_options = options.model_copy(update={"burn_subtitles": False})
-            highlight_options = {}
-            if aligned:
-                highlights = word_highlight.plan(cues, clip["start"], clip["end"], aligned)
-                clip["word_highlight"] = highlights
-                highlight_options["word_highlight"] = highlights
-            LOGGER.info("Job %s: renderizando clip %s/%s (%s)", job_id, index, len(chosen), options.framing)
-            render_started = time.monotonic()
-            highlighted = render_clip(
-                folder / "input.mp4", output, start=clip["start"], end=clip["end"],
-                options=render_options, cues=cues, video_index=job["media"]["video_stream_index"],
-                threads=FFMPEG_THREADS, runner=ffmpeg, pilot=validated_media is not None,
-                logo=logo, logo_path=logo_path, **highlight_options,
-            )
-            recorder.clip_rendered(render_started)
-            if highlighted is True:
-                clip["word_highlight_rendered"] = True
-            clip["cues"] = cues
-            clip["options"] = render_options.model_dump()
-            clip["file"] = filename
-            if logo is not None:
-                clip["logo"] = logo.model_dump()
-            if validated_media is not None:
-                clip["caption_rendered"] = True
+            render_automatic_clip(folder, job, clip, index, len(chosen), segs, options, aligned, recorder,
+                                  pilot=pilot, logo=logo, logo_path=logo_path)
             # Only publish links after FFmpeg has successfully closed the file.
             job["clips"] = chosen[:index]
             persist(job_id, job)

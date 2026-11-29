@@ -9,7 +9,7 @@ const BETA_STATUS = {
   queued: "Pendiente",
   validating: "Procesando · validando el video",
   transcribing: "Procesando · transcribiendo la voz",
-  rendering: "Procesando · generando los clips",
+  rendering: "Preparando clips",
   completed: "Completado",
   failed: "Fallido",
 };
@@ -132,6 +132,27 @@ function betaStatus(status, leaseExpired = false) {
   return Object.hasOwn(BETA_STATUS, status) ? BETA_STATUS[status] : "Estado pendiente de confirmar";
 }
 
+function betaClipProgress(project) {
+  const progress = project?.clip_progress;
+  if (!Number.isSafeInteger(progress?.total) || progress.total < 1
+      || !["available", "pending", "failed"].every(key => Number.isSafeInteger(progress[key]) && progress[key] >= 0)
+      || progress.available + progress.pending + progress.failed !== progress.total) return "";
+  const count = progress.available + " de " + progress.total + " clips disponibles";
+  const errors = progress.failed ? " · " + progress.failed + (progress.failed === 1 ? " clip con error" : " clips con error") : "";
+  if (["complete", "partial"].includes(progress.outcome)) {
+    return "Procesamiento finalizado · " + count + errors;
+  }
+  if (project.lease_expired === true) return count + " · verificando el intento de procesamiento" + errors;
+  if (project.status === "queued") return count + " · esperando turno para continuar" + errors;
+  if (!progress.pending) return count + " · finalizando el procesamiento" + errors;
+  return (progress.available ? count + "; preparando los restantes" : "Preparando clips · " + count) + errors;
+}
+
+function betaAvailableClips(job) {
+  if (!(job?.status === "completed" || job?.clip_progress) || !Array.isArray(job.clips)) return [];
+  return job.clips.filter(clip => BETA_CLIP.test(clip.file));
+}
+
 function betaFileSize(bytes) {
   const gib = 1024 ** 3;
   const unit = bytes >= gib ? gib : 1024 ** 2;
@@ -175,6 +196,9 @@ function betaCaptionOutput(jobId, file, captions) {
 
 function betaCaptionMessage(captions, output) {
   if (captions?.status === "queued" || captions?.status === "rendering") {
+    if (captions.status === "queued" && captions.after_process === true) {
+      return "Subtítulos en cola. Se generarán cuando se libere el turno de procesamiento de este trabajo.";
+    }
     return BETA_CAPTION_STATUS[captions.status];
   }
   const fallback = output?.burn_subtitles ? "Subtítulos incrustados"
@@ -247,7 +271,6 @@ async function initBeta() {
   let projects = [];
   let projectsRequest;
   let projectsOffset = 0;
-  let renderKey;
   let captionView;
   let deleteTarget;
   let deleteBusy = false;
@@ -272,6 +295,7 @@ async function initBeta() {
     for (const project of projects) {
       if (!BETA_JOB_ID.test(project.id)) continue;
       const item = document.createElement("li");
+      item.dataset.projectId = project.id;
       const link = betaText("a", project.title || "Video " + project.id.slice(0, 8));
       link.href = "/?job=" + project.id;
       if (selectedId === project.id) link.setAttribute("aria-current", "true");
@@ -280,7 +304,8 @@ async function initBeta() {
         event.preventDefault();
         void openJob(project.id);
       });
-      item.append(link, betaText("p", betaStatus(project.status, project.lease_expired), "muted"));
+      const status = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
+      item.append(link, betaText("p", status, "muted"));
       list.append(item);
     }
   }
@@ -475,13 +500,14 @@ async function initBeta() {
   }
 
   function renderJob() {
+    const clips = betaAvailableClips(job);
     syncZipProject();
     window.ClipForgePublication?.selectProject(zipProject || null);
     window.ClipForgeTranslation?.selectProject(zipProject || null);
     window.ClipForgePauses?.selectProject(zipProject || null);
     window.ClipForgeAudioReview?.selectProject(zipProject || null);
-    window.ClipForgeMvp?.selectJob(job);
-    window.ClipForgeEditorial?.selectJob(job);
+    window.ClipForgeMvp?.selectJob(job, clips.length > 0);
+    window.ClipForgeEditorial?.selectJob(job, clips.length > 0);
     window.ClipForgeTranscript?.selectJob(job);
     const title = projects.find(project => project.id === selectedId)?.title;
     element("job-title").textContent = title || job?.source_filename || "Revisar clips";
@@ -489,7 +515,9 @@ async function initBeta() {
     startExisting.hidden = !["awaiting_upload", "queued"].includes(job?.status);
     startExisting.textContent = job?.status === "queued" ? "Intentar activar el trabajo" : "Procesar video guardado";
     const retryJob = element("retry-job");
-    retryJob.hidden = job?.status !== "failed" || job.retryable !== true;
+    const recoverClips = job?.clip_progress?.outcome === "partial";
+    retryJob.hidden = !(job?.status === "failed" || recoverClips) || job.retryable !== true;
+    retryJob.textContent = recoverClips ? "Recuperar clips pendientes" : "Reintentar procesamiento";
     const removeJob = element("delete-project");
     removeJob.hidden = !job;
     element("job-actions").hidden = startExisting.hidden && retryJob.hidden && removeJob.hidden;
@@ -497,35 +525,62 @@ async function initBeta() {
     element("job-error").textContent = job?.status === "failed"
       ? betaSafeMessage(job.pilot === true ? job.error : null, "El procesamiento falló.")
       : "";
-    const clips = job?.status === "completed" && Array.isArray(job.clips)
-      ? job.clips.filter(clip => BETA_CLIP.test(clip.file)) : [];
-    element("heuristic-heading").hidden = !clips.length;
-    element("job-status").textContent = !job ? "Consultando el trabajo…"
+    const progress = betaClipProgress(job);
+    element("heuristic-heading").hidden = !clips.length && !progress;
+    const status = element("job-status");
+    const message = progress || (!job ? "Consultando el trabajo…"
       : job.status === "awaiting_upload" ? "Carga pendiente. Si terminaste de transferir el video, puedes procesarlo desde aquí."
       : job.status === "completed" ? "Completado · " + clips.length + (clips.length === 1 ? " clip" : " clips")
       : job.status === "queued" && job.dispatch_status === "pending"
         ? "Pendiente. No se pudo activar el procesamiento. Se volverá a intentar."
-      : betaStatus(job.status, job.lease_expired);
+      : betaStatus(job.status, job.lease_expired));
+    if (status.textContent !== message) status.textContent = message;
+    const limited = Boolean(job?.clip_progress && job.clip_progress.outcome !== "complete");
+    const applyAll = caption("apply-all");
+    const scope = !limited ? "Aplicar a todos los clips"
+      : clips.length === 1 ? "Aplicar al clip disponible"
+      : "Aplicar a los " + clips.length + " clips disponibles";
+    if (applyAll.textContent !== scope) applyAll.textContent = scope;
+    const templateApplyAll = caption("styles").querySelector('[data-style-action="apply-all"]');
+    const templateScope = limited ? scope.replace("Aplicar", "Aplicar estilo") : "Aplicar estilo a todos";
+    if (templateApplyAll && templateApplyAll.textContent !== templateScope) templateApplyAll.textContent = templateScope;
     syncCaptionRender();
     syncZipSource(selectedId, "automatic", clips.map(clip => [clip.file, zipToken(clip)]));
-    const key = selectedId + ":" + Boolean(job) + ":" + JSON.stringify(clips.map(clip => [clip.file, clip.captions]));
-    if (key === renderKey) return;
-    renderKey = key;
+    renderClipCards(clips);
+  }
+
+  function renderClipCards(clips) {
+    const planned = job?.clip_progress?.items;
+    const available = new Map(clips.map(clip => [clip.file, clip]));
+    const entries = Array.isArray(planned) ? planned.filter(item => BETA_CLIP.test(item.id)).map(item => {
+      const clip = available.get(item.id);
+      available.delete(item.id);
+      return {file: item.id, clip, status: clip ? "available" : item.status === "failed" ? "failed" : "pending"};
+    }) : [];
+    for (const [file, clip] of available) entries.push({file, clip, status: "available"});
     const cards = element("clip-list");
     const currentCards = new Map([...cards.children].map(card => [card.dataset.clipFile, card]));
     const nextCards = [];
-    for (const clip of clips) {
-      const cardKey = selectedId + ":" + JSON.stringify([clip.file, clip.captions, clip.start, clip.end]);
-      const current = currentCards.get(clip.file);
+    for (const {file, clip, status} of entries) {
+      const cardKey = selectedId + ":" + JSON.stringify([file, status, Array.isArray(planned), clip?.captions, clip?.start, clip?.end]);
+      const current = currentCards.get(file);
       if (current?.dataset.renderKey === cardKey) {
         nextCards.push(current);
         continue;
       }
       const card = document.createElement("article");
       card.className = "beta-clip";
-      card.dataset.clipFile = clip.file;
+      card.dataset.clipFile = file;
+      card.dataset.clipStatus = status;
       card.dataset.renderKey = cardKey;
-      const label = "Clip " + Number(clip.file.slice(5, 7));
+      const label = "Clip " + Number(file.slice(5, 7));
+      card.append(betaText("h3", label));
+      if (!clip) {
+        card.append(betaText("p", status === "failed" ? "No se pudo preparar este clip." : "Pendiente de publicación", "muted"));
+        nextCards.push(card);
+        continue;
+      }
+      if (Array.isArray(planned)) card.append(betaText("p", "Clip disponible", "muted"));
       const path = "/jobs/" + selectedId + "/clips/" + clip.file;
       const output = betaCaptionOutput(selectedId, clip.file, clip.captions);
       const filePath = output?.mp4 || path;
@@ -577,7 +632,6 @@ async function initBeta() {
         retry.addEventListener("click", () => retryCaptions(clip.file, retry));
         actions.append(retry);
       }
-      card.append(betaText("h3", label));
       if (Number.isFinite(clip.start) && Number.isFinite(clip.end)) {
         card.append(betaText("p", clip.start.toFixed(1) + "–" + clip.end.toFixed(1) + " s del original", "muted"));
       }
@@ -602,9 +656,11 @@ async function initBeta() {
     for (const card of [...cards.children]) {
       if (!nextCards.includes(card)) {
         const player = card.querySelector("video");
-        player.pause();
-        player.removeAttribute("src");
-        player.load();
+        if (player) {
+          player.pause();
+          player.removeAttribute("src");
+          player.load();
+        }
         card.remove();
       }
     }
@@ -615,6 +671,10 @@ async function initBeta() {
 
   function captionPath(id, file) {
     return "/jobs/" + id + "/clips/" + file + "/captions";
+  }
+
+  function availableClip(file) {
+    return BETA_CLIP.test(file) && betaAvailableClips(job).some(clip => clip.file === file);
   }
 
   function closeCaptions() {
@@ -693,7 +753,7 @@ async function initBeta() {
     const player = caption("preview");
     const exportReady = output && current?.revision === view.data?.revision;
     downloads.hidden = !exportReady || view.dirty;
-    const key = JSON.stringify([current?.status, current?.notice, current?.revision, mediaPath,
+    const key = JSON.stringify([current?.status, current?.notice, current?.revision, current?.after_process, mediaPath,
       Boolean(exportReady), Boolean(output?.logo), output?.srt, output?.vtt]);
     if (key === view.renderKey) return;
     view.renderKey = key;
@@ -741,7 +801,7 @@ async function initBeta() {
   }
 
   async function openCaptions(file, {quick = false, time = 0} = {}) {
-    if (job?.status !== "completed" || !BETA_CLIP.test(file) || !captionFields) return;
+    if (!availableClip(file) || !captionFields) return;
     if (captionView?.busy) return;
     closeCaptions();
     const view = {id: selectedId, file, quick, busy: true};
@@ -775,7 +835,7 @@ async function initBeta() {
 
   async function saveCaptions(applyAll = false, template = null) {
     const view = captionView;
-    if (!view?.data || view.busy || job?.status !== "completed") return false;
+    if (!view?.data || view.busy || !availableClip(view.file)) return false;
     if (view.quick && (applyAll || (!template && !view.data.cues.length))) return false;
     let style = view.data.style;
     if (!template && !view.quick && !clipLogos.reportValidity()) return false;
@@ -785,15 +845,28 @@ async function initBeta() {
     }
     if (!style) return false;
     const projectRevision = job.caption_style?.revision;
+    const limited = Boolean(job.clip_progress && job.clip_progress.outcome !== "complete");
+    let scope;
     if (applyAll) {
       if (!Number.isSafeInteger(projectRevision)) {
         caption("status").textContent = "Actualiza el proyecto para consultar el estilo guardado.";
         return false;
       }
-      const count = job.clips.filter(clip => BETA_CLIP.test(clip.file)).length;
-      const affected = count === 1 ? "el único clip de este proyecto" : "los " + count + " clips de este proyecto";
+      const available = betaAvailableClips(job);
+      if (limited) {
+        scope = available.map(clip => ({file: clip.file, revision: clip.captions?.revision}));
+        if (scope.some(item => !Number.isSafeInteger(item.revision) || item.revision < 1)) {
+          caption("status").textContent = "Actualiza el proyecto para comprobar las revisiones disponibles.";
+          return false;
+        }
+      }
+      const count = available.length;
+      const affected = limited
+        ? (count === 1 ? "el clip disponible" : "los " + count + " clips disponibles")
+        : (count === 1 ? "el único clip de este proyecto" : "los " + count + " clips de este proyecto");
       const confirmed = window.confirm("El estilo se aplicará a " + affected + " y reemplazará sus ajustes de estilo "
-        + "individuales. Se conservarán el original, los recortes y sus textos y tiempos. ¿Continuar?");
+        + "individuales. Se conservarán el original, los recortes y sus textos y tiempos. "
+        + (limited ? "Los clips restantes conservarán sus ajustes iniciales. " : "") + "¿Continuar?");
       if (!confirmed) return false;
     }
     let cues = view.data.cues;
@@ -811,6 +884,7 @@ async function initBeta() {
       const logo = template ? template.logo ?? null : view.quick ? view.data.logo ?? null : clipLogos.read();
       const body = applyAll ? {style, revision: projectRevision, apply_to_all: true}
         : {style, cues, revision: view.data.revision};
+      if (scope) body.clips = scope;
       if (logo || view.data.logo || applyAll) body.logo = logo;
       if (template) {
         body.style_template = {id: template.id, revision: template.revision};
@@ -827,7 +901,7 @@ async function initBeta() {
           caption("burn").checked = burn;
           updateCaptionSample();
         }
-        const action = applyAll ? "Estilo del proyecto guardado."
+        const action = applyAll ? (limited ? "Estilo guardado para los clips confirmados." : "Estilo del proyecto guardado.")
           : template ? "Estilo aplicado." : view.quick ? "Corrección guardada." : "Subtítulos guardados.";
         const state = betaCaptionMessage(data, betaCaptionOutput(view.id, view.file, data));
         caption("status").textContent = state ? action + " " + state : action;
@@ -847,7 +921,7 @@ async function initBeta() {
 
   async function retryCaptions(file, control) {
     const id = selectedId;
-    if (job?.status !== "completed" || !BETA_CLIP.test(file) || control.disabled) return;
+    if (!availableClip(file) || control.disabled) return;
     control.disabled = true;
     try {
       const result = await json(captionPath(id, file) + "/retry", auth.payload({}));
@@ -956,14 +1030,20 @@ async function initBeta() {
           return;
         }
         const project = projects.find(item => item.id === id);
-        if (project && (project.status !== value.status || project.lease_expired !== value.lease_expired)) {
-          Object.assign(project, {status: value.status, lease_expired: value.lease_expired});
-          renderProjects();
+        if (project) {
+          Object.assign(project, {
+            status: value.status,
+            lease_expired: value.lease_expired,
+            clip_progress: value.clip_progress,
+          });
+          const message = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
+          const label = element("project-list").querySelector('[data-project-id="' + id + '"] p');
+          if (label && label.textContent !== message) label.textContent = message;
         }
         job = value;
         hasJob = true;
         renderJob();
-        const captionsPending = job.clips?.some(clip => ["queued", "rendering"].includes(clip.captions?.status));
+        const captionsPending = betaAvailableClips(job).some(clip => ["queued", "rendering"].includes(clip.captions?.status));
         if (["queued", "validating", "transcribing", "rendering"].includes(job.status) || captionsPending) {
           pollTimer = setTimeout(refresh, 3000);
         }
@@ -994,7 +1074,7 @@ async function initBeta() {
       if (result.id !== id) throw new Error("No se pudo verificar el trabajo.");
       if (selectedId === id) {
         await openJob(id);
-        if (job?.status === "queued" && result.dispatch_status === "pending") {
+        if (job?.status === "queued" && !job.clip_progress && result.dispatch_status === "pending") {
           element("job-status").textContent = "Pendiente. Puedes volver a intentar la activación sin subir el video otra vez.";
         }
       }

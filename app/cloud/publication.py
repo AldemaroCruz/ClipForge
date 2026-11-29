@@ -146,7 +146,7 @@ def _resolve(connection, job, selection, workspace):
     chosen = clip_package._parse([selection])[0]
     project, manifest = job["payload"], job["manifest"]
     job_id = project["id"]
-    if project.get("status") != "completed" or "input.mp4" not in manifest:
+    if not repo.has_available_media(project) or "input.mp4" not in manifest:
         raise HTTPException(409, "Necesitás un clip finalizado para preparar sus textos.")
     origin = {}
     if chosen.filename:

@@ -45,6 +45,7 @@ class Package:
     members: tuple[Member, ...]
     provenance: tuple[dict, ...]
     export_provenance: tuple[dict, ...] = ()
+    progress: dict | None = None
 
     def summary(self):
         return {"clips": self.clips, "bytes": self.bytes, "max_clips": MAX_CLIPS, "max_bytes": MAX_BYTES}
@@ -197,6 +198,9 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
     # Release it before starting the stream. No request marks an active task.
     with get_engine().begin() as connection:
         doc = repo.beta_document(connection, principal, job_id)
+        progress = doc["payload"].get("clip_progress")
+        snapshot = ({key: progress[key] for key in ("total", "available", "pending", "failed", "outcome")}
+                    if progress else None)
         project_prefix = f"workspaces/{principal.workspace_id}/jobs/{job_id}/"
         for token, item in zip(tokens, selections, strict=True):
             files = []
@@ -206,6 +210,11 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                 entry = {
                     "clip": item.filename, "caption_revision": item.revision, "output_id": item.output_id, "files": files,
                 }
+                if snapshot:
+                    automatic = clip_captions._clip(doc, item.filename)
+                    entry.update(source=publication._asset(doc["manifest"]["input.mp4"]),
+                                 transcript=publication._asset(doc["manifest"].get("transcript.json", {})),
+                                 start=automatic["start"], end=automatic["end"])
                 provenance.append(entry)
             else:
                 export = repo.document(job_id, "export", item.output_id, connection)
@@ -257,7 +266,7 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                 members.append(Member(filename, content=text_content))
                 files.append({"file": filename, "bytes": len(text_content),
                               "sha256": hashlib.sha256(text_content).hexdigest()})
-    return Package(len(selections), total, tuple(members), tuple(provenance), tuple(export_provenance))
+    return Package(len(selections), total, tuple(members), tuple(provenance), tuple(export_provenance), snapshot)
 
 
 class _ChunkSink:
@@ -322,6 +331,8 @@ def chunks(package: Package) -> Iterator[bytes]:
             yield from _write_member(archive, sink, member, deadline)
         info = ZipInfo("manifest.json")
         manifest = {"clips": package.provenance}
+        if package.progress:
+            manifest.update(scope="selected_revisions", processing_at_request=package.progress)
         if package.export_provenance:
             manifest["exports"] = package.export_provenance
         data = json.dumps(manifest, ensure_ascii=False, separators=(",", ":"))

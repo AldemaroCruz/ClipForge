@@ -273,7 +273,7 @@ def upload_video(page, path, report, transfer, *, existing_projects=(), track_re
     job_id = page.evaluate("() => new URL(location.href).searchParams.get('job')")
     require(job_id == reserved_id, "job_selection_shape")
     page.wait_for_function("""() =>
-      /^Completado/.test(document.querySelector('#job-status').textContent) ||
+      /^(Completado|Procesamiento finalizado)/.test(document.querySelector('#job-status').textContent) ||
       document.querySelector('#job-status').textContent === 'Fallido'
     """, timeout=1_200_000)
     job = browser_get(page, "/jobs/" + job_id)["body"]
@@ -402,7 +402,7 @@ def open_saved_job(page, job_id):
     else:
         page.goto(url, wait_until="domcontentloaded")
     page.wait_for_function("""id => document.querySelector('#project-list a[aria-current=true]')?.href.endsWith(id)
-        && /^Completado/.test(document.querySelector('#job-status')?.textContent)
+        && /^(Completado|Procesamiento finalizado)/.test(document.querySelector('#job-status')?.textContent)
     """, arg=job_id)
     observed = browser_get(page, "/jobs/" + job_id)["body"]
     require(observed["id"] == job_id and observed["status"] == "completed", "saved_job_not_completed")
@@ -1348,9 +1348,10 @@ def main():
     e04_modes = {"e04-prepare", "e04", "e04-cleanup"}
     e04_worker_modes = {"e04-worker-cold", "e04-worker-reuse"}
     c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup", "c05-formats-recover-cleanup"}
+    progressive_modes = {"progressive-baseline", "progressive", "progressive-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
                                          *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes
-                                                 | e02_modes | e03_modes | e04_modes | e04_worker_modes | c05_formats_modes)])
+                                                 | e02_modes | e03_modes | e04_modes | e04_worker_modes | c05_formats_modes | progressive_modes)])
     parser.add_argument("--commit", required=True)
     parser.add_argument("--frontend-revision", required=True)
     parser.add_argument("--api-revision", required=True)
@@ -1389,7 +1390,7 @@ def main():
             "d02", "d02-cleanup",
             "d03", "d03-cleanup",
             "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup", "e03", "e03-cleanup", "e04", "e04-cleanup",
-            "c05-formats", "c05-formats-cleanup",
+            "c05-formats", "c05-formats-cleanup", "progressive", "progressive-cleanup",
         })
         require(args.report != args.state, "report_and_state_paths_must_differ")
         shared_http.private_file(args.report, must_exist=False)
@@ -1403,13 +1404,14 @@ def main():
                 "c05_cleanup_evidence_argument")
         require((args.mode in e04_worker_modes | {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
                                "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02",
-                               "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats"}
+                               "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats",
+                               "progressive-baseline", "progressive"}
                  and args.video is not None and args.video.is_absolute()
                  and args.video.is_file() and args.video.suffix.lower() == ".mp4") or
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
                                "caption-color", "caption-color-cleanup", "d01", "d01-cleanup", "d02-cleanup",
                                "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup", "e04-cleanup",
-                               "c05-formats-cleanup", "c05-formats-recover-cleanup"}
+                               "c05-formats-cleanup", "c05-formats-recover-cleanup", "progressive-cleanup"}
                  and args.video is None), "fixture_argument")
         admin = shared_http.validate_admin(json.loads(os.environ.pop("INT_BOOTSTRAP_ADMIN_JSON", "")))
         from playwright.sync_api import sync_playwright
@@ -1480,6 +1482,12 @@ def main():
                 elif args.mode in e04_modes:
                     from scripts import int_hito_e04_browser as e04
                     action = {"e04-prepare": e04.prepare, "e04": e04.acceptance, "e04-cleanup": e04.cleanup}[args.mode]
+                    action(browser, args, admin, report)
+                elif args.mode in progressive_modes:
+                    from scripts import int_hito_progressive_browser as progressive
+
+                    action = {"progressive-baseline": progressive.baseline, "progressive": progressive.acceptance,
+                              "progressive-cleanup": progressive.cleanup}[args.mode]
                     action(browser, args, admin, report)
                 elif args.mode == "c05-formats-recover-cleanup":
                     from scripts.int_hito_c05_cleanup import recover

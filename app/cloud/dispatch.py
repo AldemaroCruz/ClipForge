@@ -7,6 +7,7 @@ from sqlalchemy import text
 from ..auth_db import get_engine
 from .config import BETA_WORKER_CONCURRENCY, beta_enabled, settings
 from .project_deletion import deferred_tasks
+from .repository import PROGRESSIVE_TASK
 from .storage import request, close
 from .worker_reuse import dispatch_snapshot, idle_slots
 
@@ -36,13 +37,17 @@ def _pending(c, beta, cleanup_only):
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE (t.status IN ('running','cancelled') AND t.lease_until>clock_timestamp())
               OR (t.status='queued' AND d.payload->'pilot'=CAST('true' AS jsonb)
-                  AND (t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+                  AND (t.kind IN ('process',:progressive,'selection','delete','alignment','publication_ai','translation_ai',
                                   'pause_analysis','pause_render','audio_render','format_render')
                       OR e.payload->'pilot'=CAST('true' AS jsonb))
+                  AND NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+                      SELECT 1 FROM cloud_tasks automatic
+                      WHERE automatic.job_id=t.job_id AND automatic.kind=:progressive
+                        AND automatic.status IN ('queued','running')))
                   AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
                   AND o.dispatched_at>clock_timestamp()-
                     CASE WHEN o.last_error IS NULL THEN interval '5 minutes' ELSE interval '15 seconds' END)
-            """), {"deferred": deferred}).scalar_one()
+            """), {"deferred": deferred, "progressive": PROGRESSIVE_TASK}).scalar_one()
         limit = max(0, BETA_WORKER_CONCURRENCY - busy)
         if limit:
             available = idle_slots(c)
@@ -54,12 +59,16 @@ def _pending(c, beta, cleanup_only):
         LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
         LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
         WHERE COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
-          AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+          AND (NOT :beta OR t.kind IN ('process',:progressive,'selection','delete','alignment','publication_ai','translation_ai',
                                       'pause_analysis','pause_render','audio_render','format_render')
               OR e.payload->'pilot'=CAST('true' AS jsonb))
           AND (NOT :cleanup_only OR t.kind='delete')
           AND ((t.status='queued' AND
               NOT (t.id=ANY(CAST(:deferred AS varchar[]))) AND
+              NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+                SELECT 1 FROM cloud_tasks automatic
+                WHERE automatic.job_id=t.job_id AND automatic.kind=:progressive
+                  AND automatic.status IN ('queued','running'))) AND
               (NOT :beta OR NOT COALESCE(e.payload->'clip_captions'=CAST('true' AS jsonb),false)
                 OR NOT EXISTS (
                   SELECT 1 FROM cloud_tasks peer JOIN auth_projects peer_project ON peer_project.id=peer.job_id
@@ -78,7 +87,8 @@ def _pending(c, beta, cleanup_only):
                CASE WHEN :beta AND o.last_error IS NOT NULL THEN interval '15 seconds' ELSE interval '5 minutes' END)))
         ORDER BY CASE WHEN :beta AND t.status='running' THEN 0 ELSE 1 END, t.created_at,t.id
         LIMIT :limit
-        """), {"beta": beta, "limit": limit, "deferred": deferred, "cleanup_only": cleanup_only}).mappings().all()
+        """), {"beta": beta, "limit": limit, "deferred": deferred, "cleanup_only": cleanup_only,
+               "progressive": PROGRESSIVE_TASK}).mappings().all()
     # Select only as many queued tasks as live pollers can service. Their
     # outbox rows remain untouched so a disconnected poller can be retried.
     snapshot = {"reserved_or_running": busy, "available_reuse_slots": available,

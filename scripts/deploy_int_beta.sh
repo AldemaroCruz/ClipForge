@@ -179,7 +179,7 @@ capture_previous() {
 restore_previous() {
     local previous="$reports/previous-live.json" version front previous_api worker provider model key_version timeout daily_limit migrator_image
     local keep_public="${1:-false}"
-    local worker_source worker_cpu worker_memory migrator_source reuse
+    local worker_source worker_cpu worker_memory migrator_source reuse traffic_restored=false
     local -a editorial_options
     version="$(jq -er '.commit' "$previous")" || return
     front="$(jq -er '.frontend_revision' "$previous")" || return
@@ -211,10 +211,23 @@ restore_previous() {
     if [[ "$keep_public" == false ]]; then
         run services update "$frontend" --invoker-iam-check || return
     fi
+    if [[ -n "${INT_PROGRESSIVE_ACCEPTANCE:-}" && "$keep_public" == true ]]; then
+        # Stop admission of new progressive work while the compatible worker
+        # drains existing attempts. C05 can serve the verified earlier files.
+        run services update-traffic "$api" --to-revisions "$previous_api=100" || return
+        run services update-traffic "$frontend" --to-revisions "$front=100" || return
+        traffic_restored=true
+        wait_for_public_revision "$version" || return
+        if [[ "$(run jobs describe clipforge-int-worker --format='value(spec.template.spec.template.spec.containers[0].image)')" == "$TF_VAR_worker_image" ]]; then
+            run jobs execute clipforge-int-worker --wait --tasks=1 --args="-m,app.cloud.worker,--freeze-progressive-for-rollback" || return
+        fi
+    fi
     run jobs update clipforge-int-worker --image "$worker" --cpu "$worker_cpu" --memory "$worker_memory" "${editorial_options[@]}" || return
     set_worker_reuse "$reuse" || return
-    run services update-traffic "$api" --to-revisions "$previous_api=100" || return
-    run services update-traffic "$frontend" --to-revisions "$front=100" || return
+    if [[ "$traffic_restored" == false ]]; then
+        run services update-traffic "$api" --to-revisions "$previous_api=100" || return
+        run services update-traffic "$frontend" --to-revisions "$front=100" || return
+    fi
     run jobs update "$migrator" --image "$migrator_image" --update-env-vars "CLIPFORGE_REVISION=$migrator_source" || return
     if [[ "$keep_public" == false ]]; then
         run services update "$frontend" --no-invoker-iam-check || return
@@ -736,6 +749,44 @@ c05_formats_acceptance() {
         "$reports/after-rollout.json" > "$reports/c05-formats-active-worker.json"
 }
 
+capture_progressive_workers() {
+    run jobs executions list --job clipforge-int-worker --limit 30 \
+        --format='json(metadata.name,metadata.creationTimestamp,status.startTime,status.completionTime,status.runningCount,status.taskCount)' \
+        > "$1"
+}
+
+progressive_acceptance() {
+    local previous="$reports/previous-live.json"
+    local audio="$DELIVERY_DIR/chapter.mp3" video="$DELIVERY_DIR/progressive.mp4"
+    local reference=https://archive.org/download/donquijote_2507_librivox/donquijote_008_cervantes_64kb.mp3
+    local digest=8fa9d75f7a16b8be5f4b5c60f0b73438fd7abfe0408a12d4b3090f982eff1587
+    verify_focused_baseline progressive "$INT_PROGRESSIVE_ACCEPTANCE"
+    [[ "$(worker_reuse_seconds)" == 12 ]]
+    download_natural_fixture "$audio" "$reference" "$digest"
+    ffmpeg -hide_banner -loglevel error -nostdin -f lavfi -i 'testsrc2=size=960x540:rate=24' \
+        -ss 1000 -i "$audio" -t 165 -map 0:v:0 -map 1:a:0 -map_metadata -1 \
+        -c:v libx264 -preset veryfast -threads 2 -crf 27 -pix_fmt yuv420p -c:a aac -b:a 80k \
+        -movflags +faststart "$video"
+    capture_progressive_workers "$reports/progressive-work-before-baseline.json"
+    browser_on_rollout "$previous" progressive-baseline --video "$video"
+    gcloud auth print-access-token --quiet |
+        python -m scripts.int_progressive_network --report "$reports/progressive-network-before-promotion.json"
+    : > "$DELIVERY_DIR/focused-promoting"
+    apply_beta true "run-$GITHUB_RUN_ID-a$GITHUB_RUN_ATTEMPT" replacement
+    capture_rollout after
+    capture_migrator_profile "$reports/progressive-active-migrator.json" "$reports/after-rollout.json"
+    [[ "$(worker_reuse_seconds)" == 12 ]]
+    capture_progressive_workers "$reports/progressive-work-before-candidate.json"
+    browser_acceptance progressive --video "$video"
+    jq -e --arg commit "$GITHUB_SHA" '.commit == $commit and .status == "passed"' \
+        "$reports/browser-progressive.json" >/dev/null
+    jq -e '.worker_configuration.cpu == "4" and .worker_configuration.memory == "4Gi" and
+           .worker_configuration.task_count == 1 and .worker_configuration.timeout_seconds == 1200 and
+           .editorial.daily_limit == 100 and .editorial.api_daily_limit == 100' "$reports/after-rollout.json" >/dev/null
+    [[ "$(worker_reuse_seconds)" == 12 ]]
+    jq '.worker_configuration += {reuse_seconds:12}' "$reports/after-rollout.json" > "$reports/progressive-active-worker.json"
+}
+
 compare_worker_reuse() {
     local video="$1"
     [[ "$(worker_reuse_seconds)" == 0 ]]
@@ -814,7 +865,7 @@ caption_color_cleanup() {
 verify_focused_baseline() {
     local increment="$1" receipt="$2"
     case "$increment" in
-        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04) ;;
+        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04|progressive) ;;
         *) return 1 ;;
     esac
     [[ "$receipt" == "$reports/$increment-baseline.json" && -f "$receipt" && ! -L "$receipt" ]]
@@ -826,9 +877,10 @@ verify_focused_baseline() {
             commit, frontend_revision, api_revision, worker_image, migrator_image,
             editorial: (.editorial | del(.api_daily_limit))
         }) == ($live | {commit,frontend_revision,api_revision,worker_image,migrator_image,editorial}) and
-        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats") or
+        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats" and $increment != "progressive") or
            (($expected | {worker_source,worker_cpu,worker_memory}) == ($live | {worker_source,worker_cpu,worker_memory})
-            and $live.migrator_source == $expected.commit)))
+            and $live.migrator_source == $expected.commit)) and
+         ($increment != "progressive" or $live.worker_reuse_seconds == $expected.worker_reuse_seconds))
     ' "$receipt" > /dev/null
 }
 
@@ -895,8 +947,22 @@ case "${1:-}" in
             -backend-config=bucket=clipforgebeta2-tfstate-int -backend-config=prefix=terraform/int-beta
         tf validate -no-color
         capture_previous
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
-            if [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}" ]]; then
+            if [[ -n "${INT_PROGRESSIVE_ACCEPTANCE:-}" ]]; then
+                verify_focused_baseline progressive "$INT_PROGRESSIVE_ACCEPTANCE"
+                [[ "$(worker_reuse_seconds)" == 12 ]]
+                capture_prior_worker "$reports/progressive-prior-worker.json"
+                capture_migrator_profile "$reports/progressive-prior-migrator.json" "$reports/previous-live.json"
+                jq -e --slurpfile base "$INT_PROGRESSIVE_ACCEPTANCE" '
+                    .generation >= $base[0].worker_configuration.generation and
+                    ({cpu,memory,task_count,parallelism,timeout_seconds,max_retries}
+                    == ($base[0].worker_configuration | {cpu,memory,task_count,parallelism,timeout_seconds,max_retries}))
+                ' "$reports/progressive-prior-worker.json" >/dev/null
+                jq -e --slurpfile base "$INT_PROGRESSIVE_ACCEPTANCE" '
+                    .generation >= $base[0].migrator_configuration.generation and
+                    (del(.generation) == ($base[0].migrator_configuration | del(.generation)))
+                ' "$reports/progressive-prior-migrator.json" >/dev/null
+            elif [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
                 verify_focused_baseline c05-formats "$INT_C05_FORMATS_ACCEPTANCE"
                 [[ "$(worker_reuse_seconds)" == 0 ]]
                 capture_prior_worker "$reports/c05-formats-prior-worker.json"
@@ -973,7 +1039,7 @@ case "${1:-}" in
         fi
         ;;
     migrate)
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}" ]]; then
             if ! run_migration; then
                 restore_migrator_pin
                 exit 1
@@ -1033,6 +1099,8 @@ case "${1:-}" in
             pause_and_audio_acceptance e04 "$INT_E04_ACCEPTANCE"
         elif [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]; then
             c05_formats_acceptance
+        elif [[ -n "${INT_PROGRESSIVE_ACCEPTANCE:-}" ]]; then
+            progressive_acceptance
         elif [[ -n "${INT_DELETION_REPLAY_REPORT:-}" ]]; then
             [[ "$INT_DELETION_REPLAY_REPORT" == "$reports/deletion-replay.json" && ! -L "$INT_DELETION_REPLAY_REPORT" ]]
             jq -e '.schema == "clipforge-int-hito-b-delete-evidence-1" and .status == "passed"
@@ -1065,7 +1133,7 @@ case "${1:-}" in
         if [[ -n "${INT_E04_ACCEPTANCE:-}" && -f "$DELIVERY_DIR/focused-promoting" && "$(worker_reuse_seconds)" != 0 ]]; then
             run jobs update clipforge-int-worker --remove-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS
         fi
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
             restore_migrator_pin
         else
             restore_failed_delivery
@@ -1106,6 +1174,12 @@ case "${1:-}" in
     c05-formats-cleanup)
         [[ -n "${INT_C05_FORMATS_ACCEPTANCE:-}" ]]
         caption_color_cleanup c05-formats-cleanup
+        ;;
+    progressive-cleanup)
+        [[ -n "${INT_PROGRESSIVE_ACCEPTANCE:-}" ]]
+        if [[ -f "$DELIVERY_DIR/browser-private.json" ]]; then
+            caption_color_cleanup progressive-cleanup
+        fi
         ;;
     *)
         exit 2

@@ -147,15 +147,18 @@ def get_job(job_id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
     doc = _doc(job_id)
     item = doc["payload"]
-    if item.get("pilot") is True and _needs_dispatch(job_id, "process", [item]):
+    if item.get("pilot") is not True:
+        return item
+    task_kind = repo.PROGRESSIVE_TASK if item.get("progressive_auto") else "process"
+    if repo.has_available_media(item):
+        item = clip_captions.enrich_job(doc)
+    if _needs_dispatch(job_id, task_kind, [item]):
         if item["status"] != "queued":
             item = {**item, "lease_expired": True}
         return _dispatch(item)
-    if item.get("pilot") is True and item["status"] == "completed":
-        item = clip_captions.enrich_job(doc)
-        captions = [clip["captions"] for clip in item["clips"] if "captions" in clip]
-        if _needs_dispatch(job_id, "export", captions):
-            return _dispatch(item)
+    captions = [clip["captions"] for clip in item["clips"] if "captions" in clip]
+    if _needs_dispatch(job_id, "export", captions):
+        return _dispatch(item)
     return item
 
 
@@ -488,7 +491,7 @@ def save_project_captions(job_id: str, payload: clip_captions.ProjectCaptionUpda
 def _workspace(job_id):
     doc = _doc(job_id)
     job = doc["payload"]
-    if job["status"] not in {"completed", "failed"}:
+    if job["status"] != "failed" and not repo.has_available_media(job):
         raise HTTPException(409, "Espera a que termine el procesamiento")
     if "input.mp4" not in doc["manifest"]:
         raise HTTPException(409, "Original no disponible")
@@ -863,7 +866,10 @@ def _submit_export(job_id, item, request, *, pilot=False, request_key=None):
         else:
             kind = "export"
             if pilot:
-                repo.admit_beta(c, owner)
+                after_process = repo.automatic_processing(job["payload"])
+                repo.admit_beta(c, owner, after_process=job_id if after_process else "")
+                if after_process:
+                    item["after_process"] = True
                 needs_format_worker = item.get("format_origin") or item.get("options", {}).get("format", "9:16") != "9:16"
                 item["pilot"] = not needs_format_worker
                 if needs_format_worker:
@@ -1014,12 +1020,14 @@ def _summary(c, doc):
     item = doc["payload"]
     metadata = c.execute(text("SELECT payload FROM cloud_documents WHERE job_id=:j AND kind='project' AND id=:j"), {"j": item["id"]}).scalar() or {}
     counts = dict(c.execute(text("SELECT kind,count(*) FROM cloud_documents WHERE job_id=:j GROUP BY kind"), {"j": item["id"]}).all())
+    progress = item.get("clip_progress")
     return {"id": item["id"], "title": metadata.get("title") or item.get("source_filename") or f"Proyecto {item['id'][:8]}",
             "source_filename": item.get("source_filename"), "status": item["status"], "created_at": item["created_at"],
             "date_kind": "uploaded", "updated_at": metadata.get("updated_at", item["created_at"]),
             "duration": item.get("media", {}).get("duration_seconds"), "clips_count": len(item["clips"]),
             "drafts_count": counts.get("draft", 0), "exports_count": counts.get("export", 0),
-            "source_available": "input.mp4" in doc["manifest"], "thumbnail_url": None, "metadata_warning": False}
+            "source_available": "input.mp4" in doc["manifest"], "thumbnail_url": None, "metadata_warning": False,
+            **({"clip_progress": {key: value for key, value in progress.items() if key != "items"}} if progress else {})}
 
 
 @router.get("/projects")

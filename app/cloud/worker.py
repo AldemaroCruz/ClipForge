@@ -30,7 +30,7 @@ from ..transcribe import ALIGNMENT_FILE, transcribe_pilot, write_alignment
 from . import enabled
 from .config import BETA_MAX_BYTES, BETA_WORKER_CONCURRENCY, beta_enabled, settings
 from .creator_logos import MAX_STORED_BYTES, storage_item_for_job
-from . import project_deletion
+from . import progressive, project_deletion
 from . import repository as repo
 from . import storage
 from .worker_measurements import (
@@ -81,7 +81,7 @@ def _claim(connection, job_id=None, *, reuse=None):
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE t.status='running' AND (t.lease_until IS NULL OR t.lease_until<=clock_timestamp())
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
-              AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+              AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
                                           'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
             ORDER BY t.created_at,t.id LIMIT :limit FOR UPDATE OF t SKIP LOCKED
@@ -89,6 +89,9 @@ def _claim(connection, job_id=None, *, reuse=None):
         for row in expired:
             if row["kind"] == "delete":
                 project_deletion.release_expired(row, c)
+                continue
+            if row["kind"] == repo.PROGRESSIVE_TASK:
+                progressive.interrupt_locked(c, row, invalidate=True)
                 continue
             kind = repo.task_document_kind(row["kind"])
             doc = repo.document(row["job_id"], kind, row["item_id"], c)
@@ -122,7 +125,7 @@ def _claim(connection, job_id=None, *, reuse=None):
                 SELECT count(*), count(*) FILTER (
                     WHERE NOT (t.status='cancelled' AND p.deletion_started_at IS NOT NULL)
                       AND NOT (COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)
-                      AND (t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+                      AND (t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
                                       'pause_analysis','pause_render','audio_render','format_render') OR COALESCE(e.payload->'pilot'=CAST('true' AS jsonb),false))))
                 FROM cloud_tasks t
                 JOIN auth_projects p ON p.id=t.job_id
@@ -145,10 +148,14 @@ def _claim(connection, job_id=None, *, reuse=None):
             LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE t.status='queued' AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
-              AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+              AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
                                           'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
               AND (CAST(:job AS text) IS NULL OR t.job_id=:job)
               AND NOT (t.id=ANY(CAST(:deferred AS varchar[])))
+              AND NOT (COALESCE(e.payload->'after_process'=CAST('true' AS jsonb),false) AND EXISTS (
+                SELECT 1 FROM cloud_tasks process WHERE process.job_id=t.job_id
+                  AND process.kind='clip_process' AND process.status IN ('queued','running')
+              ))
               AND (NOT COALESCE(e.payload->'clip_captions'=CAST('true' AS jsonb),false) OR NOT EXISTS (
                 SELECT 1 FROM cloud_tasks peer JOIN auth_projects peer_project ON peer_project.id=peer.job_id
                 WHERE peer_project.owner_id=p.owner_id AND peer.status IN ('running','cancelled')
@@ -167,7 +174,7 @@ def _claim(connection, job_id=None, *, reuse=None):
 
 
 def cleanup_failed():
-    """Delete only unpublished generations owned by failed task attempts.
+    """Clean unpublished generations owned by terminal task attempts.
 
     The supervisor still owns a global advisory lock. The task row serializes
     cleanup and retry. Originals are outside the staged namespace.
@@ -177,10 +184,11 @@ def cleanup_failed():
             SELECT t.*,p.workspace_id FROM cloud_tasks t JOIN auth_projects p ON p.id=t.job_id
             LEFT JOIN cloud_documents d ON d.job_id=t.job_id AND d.kind='job' AND d.id=t.job_id
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
-            WHERE t.status='failed' AND t.cleaned_at IS NULL
+            WHERE (t.status='failed' OR (t.kind='clip_process' AND t.status='succeeded'))
+              AND t.cleaned_at IS NULL
               AND (NOT :beta OR to_jsonb(p)->>'deletion_started_at' IS NULL)
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
-              AND (NOT :beta OR t.kind IN ('process','selection','alignment','publication_ai','translation_ai',
+              AND (NOT :beta OR t.kind IN ('process','clip_process','selection','alignment','publication_ai','translation_ai',
                                           'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             ORDER BY t.created_at LIMIT 100
             """), {"beta": beta_enabled()}).mappings().all()
@@ -192,19 +200,29 @@ def cleanup_failed():
                     SELECT status,cleaned_at FROM cloud_tasks
                     WHERE id=:i FOR UPDATE SKIP LOCKED
                     """), {"i": task["id"]}).mappings().first()
-                if current is None or current["status"] != "failed" or current["cleaned_at"] is not None:
+                is_progressive = task["kind"] == repo.PROGRESSIVE_TASK
+                terminal = {"failed", "succeeded"} if is_progressive else {"failed"}
+                if current is None or current["status"] not in terminal or current["cleaned_at"] is not None:
+                    continue
+                # A superseded attempt can still be completing a private upload.
+                if is_progressive and not c.execute(
+                        text("SELECT pg_try_advisory_xact_lock(:first,:second)"),
+                        project_deletion._publication_key(task["job_id"])).scalar_one():
                     continue
                 if task["kind"] not in {"selection", "publication_ai", "translation_ai", "pause_analysis"}:
                     manifests = c.execute(text("SELECT manifest FROM cloud_documents WHERE job_id=:j"), {"j": task["job_id"]}).scalars().all()
                     references = {(value["name"], value["generation"]) for manifest in manifests for value in manifest.values()}
                     for item in storage.list_staged(prefix):
                         if (item["name"], item["generation"]) in references:
+                            if is_progressive:
+                                continue
                             raise RuntimeError("Failed task has a published manifest reference; cleanup refused")
                         if beta_enabled():
                             storage.delete_staged(item, prefix, live_only=True)
                         else:
                             storage.delete_staged(item, prefix)
-                c.execute(text("UPDATE cloud_tasks SET cleaned_at=clock_timestamp() WHERE id=:i AND status='failed'"), {"i": task["id"]})
+                c.execute(text("UPDATE cloud_tasks SET cleaned_at=clock_timestamp() WHERE id=:i AND status=:status"),
+                          {"i": task["id"], "status": current["status"]})
         except Exception:
             # Keep the exact task/fence durable so the operator can reconcile.
             print(json.dumps({"status": "cleanup_pending", "task_id": task["id"]}), file=sys.stderr)
@@ -260,6 +278,8 @@ def _finish_child(task):
         project_deletion.ack_stopped(task)
     elif status == "running":
         try:
+            if task["kind"] == repo.PROGRESSIVE_TASK:
+                return progressive.finish(task, code="WORKER_INTERRUPTED")
             repo.mark_crashed(task)
             return "failed"
         except RuntimeError:
@@ -359,7 +379,8 @@ def drain(max_tasks=None, recovery=None):
                         })
                     measurements = (WorkerMeasurements(scratch.name, task, execution)
                                     if beta and execution and task["kind"] in {
-                                        "process", "export", "alignment", "pause_analysis", "pause_render", "audio_render", repo.FORMAT_TASK,
+                                        "process", repo.PROGRESSIVE_TASK, "export", "alignment", "pause_analysis",
+                                        "pause_render", "audio_render", repo.FORMAT_TASK,
                                     } else None)
                     status = "interrupted"
                     try:
@@ -392,7 +413,10 @@ def drain(max_tasks=None, recovery=None):
                         if child is not None:
                             _terminate(child)
                         if beta:
-                            project_deletion.ack_stopped(task)
+                            if task["kind"] == repo.PROGRESSIVE_TASK:
+                                status = _finish_child(task)
+                            else:
+                                project_deletion.ack_stopped(task)
                         raise
                     finally:
                         child = None
@@ -520,7 +544,7 @@ def execute(task_id, fence):
             LEFT JOIN cloud_documents e ON e.job_id=t.job_id AND e.kind='export' AND e.id=t.item_id
             WHERE t.id=:i AND t.fence=:f AND t.status='running' AND t.lease_until>clock_timestamp()
               AND COALESCE(d.payload->'pilot'=CAST('true' AS jsonb),false)=:beta
-              AND (NOT :beta OR t.kind IN ('process','selection','delete','alignment','publication_ai','translation_ai',
+              AND (NOT :beta OR t.kind IN ('process','clip_process','selection','delete','alignment','publication_ai','translation_ai',
                                           'pause_analysis','pause_render','audio_render','format_render') OR e.payload->'pilot'=CAST('true' AS jsonb))
             """), {"i": task_id, "f": fence, "beta": beta_enabled()}).mappings().first()
         if task is None:
@@ -563,6 +587,14 @@ def execute(task_id, fence):
         folder.mkdir()
         job = repo.document(task["job_id"])
         pilot = job["payload"].get("pilot") is True
+        if task["kind"] == repo.PROGRESSIVE_TASK:
+            from .progressive_worker import execute_task
+
+            execution = os.getenv("CLOUD_RUN_EXECUTION")
+            timings = {}
+            if execution:
+                record_stage(cache, timings, "prepare", entry)
+            return execute_task(main, task, workspace, folder, job, timings, execution=execution)
         processing = task["kind"] == "process"
         document = job if processing else repo.document(task["job_id"], "export", task["item_id"])
         logo, logo_path = None, None
@@ -677,6 +709,20 @@ def execute(task_id, fence):
             repo.CURRENT_TASK.reset(reset)
 
 
+def _freeze_for_rollback():
+    # Ingress must already serve C05. Allow an in-flight claim to finish;
+    # never revoke a live lease or cancel a creator's queued work.
+    deadline = time.monotonic() + 180
+    while True:
+        try:
+            return {"status": "frozen", **progressive.freeze_for_rollback()}
+        except progressive.RollbackPending as pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return {"status": "pending", "queued": pending.queued, "live": pending.live}
+            time.sleep(min(2, remaining))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Drain persistent multimedia tasks with native PostgreSQL exclusion")
     parser.add_argument("--max-tasks", type=int)
@@ -684,8 +730,16 @@ def main(argv=None):
     parser.add_argument("--fence", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--recover-job")
     parser.add_argument("--expected-generation")
+    parser.add_argument("--freeze-progressive-for-rollback", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.freeze_progressive_for_rollback:
+            if not beta_enabled() or any(value is not None for value in (
+                    args.execute, args.fence, args.max_tasks, args.recover_job, args.expected_generation)):
+                raise ValueError("The progressive rollback check is an exclusive INT worker operation")
+            result = _freeze_for_rollback()
+            print(json.dumps(result))
+            return 0 if result["status"] == "frozen" else 2
         if args.execute:
             if not re.fullmatch("[a-f0-9]{32}", args.execute) or not args.fence or args.fence < 1:
                 raise ValueError("Invalid task identity")

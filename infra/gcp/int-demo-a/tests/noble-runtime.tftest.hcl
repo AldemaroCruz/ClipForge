@@ -68,7 +68,9 @@ run "postgres_acceptance_path_before_application" {
       length(google_cloud_run_v2_service.api) == 0 && length(google_cloud_run_v2_job.task) == 0 &&
       length(google_compute_firewall.noble_postgres_from_run) == 1 &&
       google_compute_firewall.noble_postgres_from_run[0].direction == "INGRESS" &&
-      toset(google_compute_firewall.noble_postgres_from_run[0].source_ranges) == toset(["10.80.0.0/26"]) &&
+      google_compute_subnetwork.private["run"].ip_cidr_range == "10.80.0.0/25" &&
+      toset(google_compute_firewall.noble_postgres_from_run[0].source_ranges) == toset(["10.80.0.0/25"]) &&
+      toset(google_compute_firewall.postgres.source_ranges) == toset(["10.80.0.0/26"]) &&
       toset(google_compute_firewall.noble_postgres_from_run[0].target_service_accounts) == toset([google_service_account.noble[0].email]) &&
       one(google_compute_firewall.noble_postgres_from_run[0].allow).protocol == "tcp" &&
       toset(one(google_compute_firewall.noble_postgres_from_run[0].allow).ports) == toset(["5432"])

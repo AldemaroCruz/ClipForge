@@ -43,6 +43,12 @@ class ClipCaptionUpdate(BaseModel):
     render: bool = Field(default=True, strict=True)
 
 
+class AppliedClip(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file: str = Field(pattern=r"^clip_[0-9]{2}\.mp4$")
+    revision: int = Field(ge=1, strict=True)
+
+
 class ProjectCaptionUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     style: CaptionStyle
@@ -51,6 +57,7 @@ class ProjectCaptionUpdate(BaseModel):
     style_template: caption_styles.StyleRevision | None = None
     logo: LogoPlacement | None = None
     render: bool = Field(default=True, strict=True)
+    clips: list[AppliedClip] | None = Field(default=None, min_length=1, max_length=30)
 
 
 def project_presentation(job: dict) -> Presentation:
@@ -176,6 +183,8 @@ def _caption_state(doc, item, connection=None):
         variant = repo.document(job["id"], "export", export_id, connection)
         payload = variant["payload"]
         state["status"] = payload["status"]
+        if payload.get("after_process") is True and payload["status"] == "queued":
+            state["after_process"] = True
         if payload["status"] == "completed":
             state["output"] = _variant_output(job["id"], variant)
         elif payload["status"] == "failed":
@@ -332,12 +341,15 @@ def _plan(connection, doc, item, style, cues, *, inherited=False, render=True, t
 def _publish(connection, principal, doc, planned):
     job = doc["payload"]
     job_id = job["id"]
+    after_process = repo.automatic_processing(job)
     if any(variant is not None for _, _, variant in planned):
-        repo.admit_beta(connection, principal.id, caption_job=job_id)
+        repo.admit_beta(connection, principal.id, caption_job=job_id, after_process=job_id if after_process else "")
     settings = job.setdefault("clip_caption_settings", {})
     for filename, desired, variant in planned:
         settings[filename] = desired
         if variant is not None:
+            if after_process:
+                variant["after_process"] = True
             repo.insert_document(connection, job_id, "export", variant)
             repo.enqueue(connection, job_id, "export", variant["id"])
     repo.update_document(connection, job_id, "job", job)
@@ -374,8 +386,21 @@ def save_project(job_id, payload: ProjectCaptionUpdate, principal):
         current = _project_state(job)
         if payload.revision != current["revision"]:
             raise HTTPException(409, "El estilo cambió. Volvé a abrir el proyecto.")
-        if job["status"] != "completed":
-            raise HTTPException(409, "Esperá a que termine el procesamiento.")
+        if not repo.has_available_media(job):
+            raise HTTPException(409, "Todavía no hay clips disponibles.")
+        partial_scope = payload.clips is not None
+        if not partial_scope and repo.automatic_processing(job):
+            raise HTTPException(409, "Seleccioná las revisiones disponibles antes de aplicar el estilo.")
+        items = job["clips"]
+        if partial_scope:
+            if len({revision.file for revision in payload.clips}) != len(payload.clips):
+                raise HTTPException(422, "Seleccioná cada clip una sola vez.")
+            items = []
+            for revision in payload.clips:
+                item = _clip(doc, revision.file)
+                if _settings(job, item)["revision"] != revision.revision:
+                    raise HTTPException(409, "Cambió un clip seleccionado. Volvé a abrir el proyecto.")
+                items.append(item)
         style, template, logo = caption_styles.resolve(
             connection, principal, payload, payload.style.root, current["style"],
             current.get("style_template"), current.get("logo"),
@@ -383,18 +408,23 @@ def save_project(job_id, payload: ProjectCaptionUpdate, principal):
         planned = []
         if alignment:
             alignment = word_highlight.current(doc, alignment, connection)
-        for item in job["clips"]:
+        for item in items:
             desired, variant = _plan(connection, doc, item, style, _cues(doc, item, _settings(job, item)),
-                                     inherited=True, render=payload.render, template=template, logo=logo, alignment=alignment)
+                                     inherited=not partial_scope, render=payload.render, template=template, logo=logo,
+                                     alignment=alignment)
             planned.append((item["file"], desired, variant))
-        job.update(caption_style=style, caption_style_revision=payload.revision + 1)
-        job["caption_style_template"] = template
-        if logo is None:
-            job.pop("caption_logo", None)
-        else:
-            job["caption_logo"] = logo
+        job["caption_style_revision"] = payload.revision + 1
+        if not partial_scope:
+            job.update(caption_style=style, caption_style_template=template)
+            if logo is None:
+                job.pop("caption_logo", None)
+            else:
+                job["caption_logo"] = logo
         _publish(connection, principal, doc, planned)
-        return _project_state(job)
+        state = _project_state(job)
+        if partial_scope:
+            state["applied"] = len(items)
+        return state
 
 
 def retry_clip(job_id, filename, principal):

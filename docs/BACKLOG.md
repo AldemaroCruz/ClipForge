@@ -71,7 +71,7 @@ Prioridad P0: bloqueante para su hito. P1: mejora necesaria/próxima. P2: optimi
 | E02 | Traducción revisable de subtítulos | Validado en INT | Traducir revisiones guardadas de clips de 1 a 60 s entre español e inglés. Conservar audio e intervalos, editar la variante y exportar los dos idiomas en el ZIP. |
 | E03 | Revisar y recortar pausas | Validado en INT | Revisar pausas internas de un recorte continuo de 1 a 60 s. Escuchar cada candidata, preparar la vista previa y guardar ese mismo render como variante con un plan temporal propio. |
 | E04 | Mejorar audio | Validado técnicamente en INT | Comparar nivelación y reducción suave de ruido por separado o juntas. Guardar el MP4 comparado con el video, los subtítulos y la procedencia de la fuente conservados. |
-| — | Publicación progresiva de clips | Pendiente | Publicar cada clip con su manifiesto y preservar recuperación, idempotencia, aislamiento y eliminación. |
+| CF-032 | Publicación progresiva de clips | Implementada, pendiente de promoción y aceptación en INT | Usar cada clip automático al terminar, mantener la selección exacta del ZIP y reintentar sólo los resultados restantes. |
 
 D01 se aceptó en INT en `9e49209aad98f74428b50276836719fd5bd76310`. La primera prueba registró tres reservas, tres llamadas y tres respuestas de OpenAI. La aceptación final reutilizó esa evidencia y comprobó el editor, el MP4 y el ZIP mixto con cero llamadas adicionales. [Búsquedas reales](https://github.com/AldemaroCruz/ClipForge/actions/runs/46116426162/artifacts/15252033378) · [Aceptación final](https://github.com/AldemaroCruz/ClipForge/actions/runs/46120063759)
 
@@ -136,6 +136,14 @@ INT usa 12 s desde la aceptación de C05. Cada ejecución puede permanecer inact
 El portal sirve `ea2c424bcd17899c1ac292149af8b58791c8bbb8`. Frontend `clipforge-int-beta-00081-vmm`, API `clipforge-int-beta-api-00082-frx` y migrador generación 98 usan `sha256:26665f87122ef299e16c46de86d5b35f8b4dea7c19f15215382168e1bed0bf04`. Worker generación 121 usa `sha256:b5160811eb0d60aec4bfc6f95522a1a6bd9f3ac73f0cca8ae22c1a713dc16f44`.
 
 La candidata anterior se revirtió a E04 con la ventana en 0 s. Cloud Run registró una espera de disponibilidad de direcciones en la subred Direct VPC durante la reversión. La corrida final conservó los pines de frontend, API, worker y migrador de E04, y confirmó la eliminación lógica de los seis proyectos sintéticos de ambos intentos y la desactivación de sus seis cuentas. Los archivos sujetos a retención siguen la política de GCS. [Reversión anterior](https://github.com/AldemaroCruz/ClipForge/actions/runs/46212127633/artifacts/15290762490) · [Pines y limpieza](https://github.com/AldemaroCruz/ClipForge/actions/runs/46215010900/artifacts/15292022594) · [Corrida protegida](https://github.com/AldemaroCruz/ClipForge/actions/runs/46215010900)
+
+## CF-032 · Publicación progresiva de clips
+
+Una tarea por proyecto guarda el plan y la transcripción y procesa los rangos en secuencia. El identificador y el orden de cada clip permanecen estables. Una revisión se vuelve visible cuando sus objetos privados y sus generaciones están verificados y PostgreSQL confirma conjuntamente sus referencias. Un corte entre la carga y esa confirmación puede dejar objetos privados huérfanos. Cada intento tiene su propio prefijo y la limpieza conserva las generaciones referenciadas por una revisión visible.
+
+El detalle indica cuántos clips están disponibles y cuántos quedan pendientes. Cada clip publicado permite reproducir, descargar, editar o seleccionar su revisión para un ZIP mientras sigue el procesamiento. **Aplicar a todos** indica cuántas revisiones disponibles abarca durante el procesamiento y guarda esa selección. Si un clip falla, los anteriores se conservan y el worker intenta los restantes. **Reintentar clips pendientes** reutiliza el plan y la transcripción.
+
+La comparación protegida usa el mismo original moderado y cuenta los tiempos de carga, encolado, análisis, render, publicación y uso real en el navegador. El aumento de capacidad de Direct VPC requiere preparar las reglas de acceso a PostgreSQL y comprobar el margen de red antes de promover. La reversión devuelve el tráfico a C05, conserva los clips confirmados y espera que las tareas vigentes terminen antes de restaurar el worker de C05 con 12 s. Un intento vencido conserva el plan para una recuperación al volver a promover. [Comprobación de red y reversión](INT-PROGRESSIVE-NETWORK.md)
 
 ## Primer incremento recomendado
 
