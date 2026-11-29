@@ -88,6 +88,8 @@ Las muestras WAV del original y del resultado permiten revisar los dos empalmes 
 
 ## Mejorar audio
 
+Disponible para cuentas normales de INT en `a38a5a36969dd4fc187a3582a8049b1fbc338194`. Se comprobó en escritorio y pantalla estrecha con nivelación, reducción suave y ambas opciones, incluida una variante con dos empalmes. [Capturas y muestras del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
+
 1. Abrí **Mis trabajos** y elegí una exportación terminada de 1 a 60 segundos. Podés usar una variante de **Revisar pausas**. En la tarjeta, abrí **Mejorar audio**.
 2. Marcá **Nivelar volumen**, **Reducir ruido suavemente** o ambas. Pulsá **Preparar comparación**. Si dejás ambas apagadas, se usa la fuente tal como está.
 3. Usá **Escuchar original** y **Escuchar resultado**. Ambos botones usan el mismo cabezal. Probá una sílaba suave, una respiración y un tramo con fondo. Para evaluar el ruido, ajustá el volumen de escucha para que la voz se oiga a un nivel similar.
@@ -95,6 +97,8 @@ Las muestras WAV del original y del resultado permiten revisar los dos empalmes 
 5. En **Reabrir ajustes de audio**, recuperá las opciones guardadas o volvé a la fuente. Cada conjunto de opciones se aplica sobre la misma fuente conservada.
 
 Enviá los comentarios por escrito por el canal acordado con la variante, el segundo aproximado y las opciones utilizadas.
+
+«E04 técnicamente comprobado; evaluación perceptiva pendiente». Los pares WAV permiten comparar los originales y resultados. Para evaluar la reducción de ruido, el archivo que termina en `nivel-comparable.wav` iguala el nivel de escucha de la muestra. [Muestras de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
 
 ## Base de continuidad y reversión de logos
 
