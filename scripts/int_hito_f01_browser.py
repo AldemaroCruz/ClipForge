@@ -9,7 +9,7 @@ import secrets
 import shutil
 from tempfile import TemporaryDirectory
 from time import monotonic
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from zipfile import ZipFile
 
 from app.render import run_ffmpeg
@@ -338,6 +338,22 @@ def preview_receipt(item, folder, evidence):
     return destination, format
 
 
+def verify_preparation_replay(item):
+    view = item.view
+    before = {export["id"] for export in exports(item.page, item.job)}
+    replay = post(item.page, item.path(), item.payload, 202)
+    portal.require(replay["id"] == item.id and replay["status"] == "completed"
+                   and replay["settings"] == view["settings"] and replay["preview_url"] == view["preview_url"]
+                   and replay["trajectory"] == view["trajectory"]
+                   and replay["processing_receipt"] == view["processing_receipt"]
+                   and replay.get("saved_export") == view.get("saved_export"),
+                   "f01_repeat_preparation_reuses_track_and_render")
+    listing = capacity.facts(item.page, item.path() + "?" + urlencode({"selection": item.selection}))
+    portal.require(sum(entry["id"] == item.id for entry in listing["preparations"]) == 1
+                   and {export["id"] for export in exports(item.page, item.job)} == before,
+                   "f01_repeat_preparation_persists_one_review_without_implicit_export")
+
+
 def approve(item, evidence):
     path = item.path() + "/" + item.id + "/approve"
     losses = bool(item.view["trajectory"]["losses"])
@@ -369,6 +385,43 @@ def approve(item, evidence):
     return next(export for export in exports(item.page, item.job) if export["id"] == item.id)
 
 
+def return_to_manual(item, export, evidence):
+    page = item.page
+    completed_before = {row["id"]: row.get("archive_selection") for row in exports(page, item.job)
+                        if row["status"] == "completed"}
+    response = portal.click_response(page, page.locator("#person-follow-manual"),
+                                     f"/jobs/{item.job}/exports/{item.id}/format-draft", "POST", 201)
+    draft = response.json()
+    origin = draft["format_origin"]
+    portal.require(response.request.post_data_json == {"revision": 1}
+                   and origin["source"] == {"id": item.id, "revision": 1,
+                                            "selection": export["archive_selection"]}
+                   and origin["original"] == export["person_follow_origin"]["original"]
+                   and origin["timeline"] == export["person_follow_origin"]["timeline"]
+                   and all(draft[key] == export[key] for key in ("start", "end", "duration", "cues")),
+                   "f01_manual_c05_pins_exact_export_original_and_timeline")
+    page.wait_for_function("""() => !document.querySelector('#person-follow-dialog').open
+      && !document.querySelector('#editorial-draft-form').hidden
+      && document.activeElement?.id === 'editorial-format'""")
+    location = urlsplit(page.url)
+    portal.require(location.path == "/" and parse_qs(location.query).get("job") == [item.job]
+                   and page.locator("#editorial-source").get_attribute("src") == f"/jobs/{item.job}/source"
+                   and page.locator("#editorial-format").input_value() == item.payload["format"]
+                   and page.locator("#editorial-framing").input_value() == "crop"
+                   and page.locator("#editorial-framing").locator("option").evaluate_all(
+                       "options => options.map(option => option.value)") == ["contain", "crop"]
+                   and page.locator("#editorial-crop-zoom").is_enabled()
+                   and page.locator("#editorial-start").is_disabled() and page.locator("#editorial-end").is_disabled(),
+                   "f01_manual_c05_controls_and_original_in_same_project")
+    page.locator("#editorial-draft-form").screenshot(path=evidence / f"f01-{item.case['id']}-manual-return.png")
+    completed_after = {row["id"]: row.get("archive_selection") for row in exports(page, item.job)
+                       if row["status"] == "completed"}
+    portal.require(completed_after == completed_before and read(item)["saved_export"] == {"id": item.id, "revision": 1},
+                   "f01_return_to_manual_keeps_ready_variants")
+    return {"project": item.job, "source_export": origin["source"], "draft": draft["id"],
+            "ready_variants_kept": len(completed_before), "format": item.payload["format"]}
+
+
 def export_receipt(item, export, prepared, folder, evidence):
     target = folder / (item.case["id"] + "-export.mp4")
     download(item.page, f"/jobs/{item.job}/exports/{item.id}/files/clip.mp4", target, "video/mp4")
@@ -376,6 +429,7 @@ def export_receipt(item, export, prepared, folder, evidence):
     portal.require(digest == portal.digest_of(prepared) and export["archive_selection"] == f"export:{item.id}:1"
                    and export["person_follow_origin"]["source_selection"] == item.selection,
                    "f01_preview_and_saved_mp4_are_identical")
+    manual = None
     if item.ui:
         item.page.locator("#person-follow-open").click()
         card = item.page.locator(f'[data-person-follow-variant][data-export-id="{item.id}"]')
@@ -383,9 +437,9 @@ def export_receipt(item, export, prepared, folder, evidence):
         item.page.wait_for_function("() => !document.querySelector('#person-follow-open').hidden")
         portal.require(item.page.locator("#person-follow-preview").get_attribute("src") == item.view["preview_url"],
                        "f01_reopen_exact_saved_preview")
-        item.page.locator("#person-follow-close").click()
+        manual = return_to_manual(item, export, evidence)
         shutil.copyfile(target, evidence / f"f01-{item.case['id']}-export.mp4")
-    return digest
+    return digest, manual
 
 
 def package(item, export, target, digest):
@@ -422,14 +476,32 @@ def delete_pending(item, state, args):
     different = {**item.payload, "crop_zoom": 1.02 if item.payload["crop_zoom"] == 1 else 1.1}
     queued = post(item.page, item.path(), different, 202)
     portal.require(queued["status"] in ACTIVE and queued["id"] != item.id, "f01_delete_while_follow_pending")
+    suffix = "/person-follow/" + queued["id"]
+    latest = capacity.facts(item.page, f"/jobs/{item.job}" + suffix)
+    portal.require(latest["status"] in ACTIVE, "f01_preparation_still_pending_at_deletion")
     removal = deletion.confirm_deletion(item.page, item.job)
     deletion.finish_deletion(item.page, item.job)
-    suffix = "/person-follow/" + queued["id"]
-    deletion.check_removed(item.page, item.job, artifacts=(suffix, suffix + "/preview"))
+    export = "/exports/" + queued["id"] + "/files/clip.mp4"
+    artifacts = (suffix, suffix + "/preview", export)
+    deletion.check_removed(item.page, item.job, artifacts=artifacts)
+    started = monotonic()
+    samples = 0
+    while True:
+        portal.require(all(portal.browser_get(item.page, f"/jobs/{item.job}" + path)["status"] == 404
+                           for path in artifacts), "f01_deleted_follow_media_reappeared")
+        samples += 1
+        if monotonic() - started >= 9:
+            break
+        item.page.wait_for_timeout(1500)
+    deletion.check_removed(item.page, item.job, artifacts=artifacts)
+    rejected = portal.browser_post(item.page, f"/jobs/{item.job}" + suffix + "/approve", {"accept_losses": True})
+    portal.require(rejected["status"] == 404, "f01_deleted_follow_cannot_be_approved")
+    watched = round(monotonic() - started, 3)
     owner = next(actor for actor in state["actors"] if actor["job_id"] == item.job)
     owner["retired"] = True
     checkpoint.save_state(args.state, state)
-    return {"job_id": item.job, "prior_state": queued["status"], "click_to_removal_seconds": removal}
+    return {"job_id": item.job, "prior_state": latest["status"], "click_to_removal_seconds": removal,
+            "late_publication_observation_seconds": watched, "late_publication_status_probes": samples}
 
 
 def acceptance(browser, args, admin, report):
@@ -489,12 +561,16 @@ def acceptance(browser, args, admin, report):
                 report["step"] = "f01_review_and_approve"
                 fields = trajectory(item)
                 timing = measurements(item)
+                verify_preparation_replay(item)
                 prepared, media_receipt = preview_receipt(item, folder, evidence)
                 export = approve(item, evidence)
-                digest = export_receipt(item, export, prepared, folder, evidence)
+                digest, manual = export_receipt(item, export, prepared, folder, evidence)
                 result = {"trajectory": fields, "measurements": timing, "mp4_sha256": digest,
                           "media": {key: media_receipt[key] for key in ("width", "height", "duration_seconds")},
-                          "same_prepared_and_exported_bytes": True, "sequence": f"f01-{item.case['id']}-sequence.png"}
+                          "same_prepared_and_exported_bytes": True, "preparation_replay": True,
+                          "sequence": f"f01-{item.case['id']}-sequence.png"}
+                if manual is not None:
+                    result["manual_c05_return"] = manual
                 if item.ui:
                     package(item, export, evidence / f"f01-{item.case['id']}.zip", digest)
                 if preserved_source:

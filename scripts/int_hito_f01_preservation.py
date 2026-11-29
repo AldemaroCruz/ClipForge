@@ -10,8 +10,8 @@ from scripts import int_hito_c_logos_browser as logos
 from scripts import int_hito_d02_browser as editor
 
 
-PUBLICATION = {"title": "Conversación sobre el puente",
-               "description": "Fragmento de la película abierta Tears of Steel. Créditos en la muestra.",
+PUBLICATION = {"title": "Escena sobre el puente con narración",
+               "description": "Fragmento de Tears of Steel con la narración de prueba. Créditos en la muestra.",
                "hashtags": ["#Cine", "#Encuadre"]}
 
 
