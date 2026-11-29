@@ -290,7 +290,8 @@ class RollbackCommandTests(TestCase):
     def test_pending_drain_leaves_the_queue_and_reports_only_counts(self):
         with patch.dict(os.environ, {"CLIPFORGE_INT_BETA": "1"}), \
                 patch.object(progressive, "freeze_for_rollback", side_effect=progressive.RollbackPending(queued=1, live=2)), \
-                patch.object(worker.time, "monotonic", side_effect=[0, 31]), \
+                patch.object(worker.time, "monotonic",
+                             side_effect=[0, worker.PROGRESSIVE_ROLLBACK_WAIT_SECONDS + 1]), \
                 patch("builtins.print") as output:
             self.assertEqual(worker.main(["--freeze-progressive-for-rollback"]), 2)
         self.assertEqual(json.loads(output.call_args.args[0]), {"status": "pending", "queued": 1, "live": 2})

@@ -40,18 +40,6 @@ run "economical_defaults" {
     condition     = length(google_compute_instance.postgres.network_interface[0].access_config) == 0
     error_message = "PostgreSQL must have no public address."
   }
-  assert {
-    condition     = google_compute_subnetwork.private["run"].ip_cidr_range == "10.80.0.0/25" && google_compute_firewall.postgres.source_ranges == toset(["10.80.0.0/26"])
-    error_message = "The INT Run network can expand without extending the legacy database firewall."
-  }
-}
-
-run "reject_smaller_existing_run_subnet" {
-  command = plan
-
-  variables { run_subnet_cidr = "10.80.0.0/26" }
-
-  expect_failures = [var.run_subnet_cidr]
 }
 run "evaluate_small" {
   command = plan

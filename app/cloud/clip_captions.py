@@ -343,7 +343,10 @@ def _publish(connection, principal, doc, planned):
     job_id = job["id"]
     after_process = repo.automatic_processing(job)
     if any(variant is not None for _, _, variant in planned):
-        repo.admit_beta(connection, principal.id, caption_job=job_id, after_process=job_id if after_process else "")
+        if after_process:
+            repo.admit_beta(connection, principal.id, caption_job=job_id, after_process=job_id)
+        else:
+            repo.admit_beta(connection, principal.id, caption_job=job_id)
     settings = job.setdefault("clip_caption_settings", {})
     for filename, desired, variant in planned:
         settings[filename] = desired

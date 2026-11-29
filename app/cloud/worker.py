@@ -43,6 +43,7 @@ from .worker_reuse import BETA_CLAIM_LOCK, IDLE_BUDGET_SECONDS, REUSE_MAX_AGE_SE
 
 IMPORTS_END_EPOCH = time.time()
 IMPORTS_END_MONOTONIC = time.monotonic()
+PROGRESSIVE_ROLLBACK_WAIT_SECONDS = 180
 
 
 def _terminate(child):
@@ -712,7 +713,7 @@ def execute(task_id, fence):
 def _freeze_for_rollback():
     # Ingress must already serve C05. Allow an in-flight claim to finish;
     # never revoke a live lease or cancel a creator's queued work.
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + PROGRESSIVE_ROLLBACK_WAIT_SECONDS
     while True:
         try:
             return {"status": "frozen", **progressive.freeze_for_rollback()}

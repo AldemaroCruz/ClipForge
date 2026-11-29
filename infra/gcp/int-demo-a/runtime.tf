@@ -93,7 +93,7 @@ variable "noble_postgres_from_run" {
 
   validation {
     condition = (
-      (!var.noble_postgres_from_run || (var.db01_noble_candidate != null && var.run_subnet_cidr == "10.80.0.0/25")) &&
+      (!var.noble_postgres_from_run || (var.db01_noble_candidate != null && var.run_subnet_cidr == "10.80.0.0/26")) &&
       (var.stage != "runtime" || var.db01_noble_candidate == null || var.noble_postgres_from_run)
     )
     error_message = "The Noble connection requires the exact candidate and INT Run subnet. Noble runtime must retain this rule."

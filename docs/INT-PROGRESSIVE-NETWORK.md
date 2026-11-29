@@ -99,15 +99,15 @@ de Cloud Run ni mover la VM Nobel `clipforge-int-db01-noble`.
    `clipforge-int-base-pg-from-run` apunta a la VM histórica
    `10.80.1.2` y conserva `10.80.0.0/26`. Las dos API, el worker,
    el migrador beta y los Jobs de bootstrap y migración de Hito A tienen
-   `CLIPFORGE_DATABASE_HOST=10.80.1.3`. La configuración declarativa
+   `CLIPFORGE_DATABASE_HOST=10.80.1.3`. La propuesta declarativa
    mantiene el CIDR histórico separado de `var.run_subnet_cidr`.
 3. Ampliar el rango primario. La propiedad reside en el estado de Terraform
-   `terraform/int/tf-int-01`. `infra/gcp/int-base` usa `/25` como valor predeterminado
-   de `run_subnet_cidr` y el proveedor fijado llama a `expandIpCidrRange`
-   cuando ese campo cambia. El flujo beta posee otro estado y sólo
-   referencia el nombre de la subred. Conservar `/25` en la configuración
-   deseada de la fundación y revisar los verificadores históricos que
-   todavía requieren `/26` antes de volver a operarla.
+   `terraform/int/tf-int-01`. La propuesta usa `/25` como valor
+   predeterminado de `run_subnet_cidr` y el proveedor fijado llama a
+   `expandIpCidrRange` cuando ese campo cambia. El flujo beta posee otro
+   estado y sólo referencia el nombre de la subred. La intervención de red,
+   si se autoriza, y la reconciliación declarativa usan el alcance de
+   fundación indicado más abajo.
 4. Volver a medir ocupación y comprobar la conexión privada con
    `sslmode=verify-full`, el migrador y el worker. Registrar los pines
    originales y el margen de red antes de mover tráfico. Si la promoción
@@ -125,7 +125,9 @@ de Cloud Run ni mover la VM Nobel `clipforge-int-db01-noble`.
 `testIamPermissions`, para expandir esta subred, actualizar el firewall
 Noble y acceder a su VM con IAP, OS Login de administrador y la identidad
 de servicio prevista. La intervención del guest puede usar el patrón de
-Hito A con clave efímera, pin de host y limpieza de la clave. El WIF de
+Hito A con clave efímera, pin de host y limpieza de la clave. El preflight
+por IAP y OS Login humano inspeccionó el HBA vigente y verificó la retirada
+de su clave temporal. El WIF de
 Terraform tiene roles de red y firewall en INT. El WIF de despliegue de Cloud
 Run tiene otro alcance. La ampliación y la intervención del guest son
 operaciones de fundación de INT. Este informe registra observaciones de
@@ -159,18 +161,17 @@ en el `/25` el límite inferior estimado es cuatro bloques íntegros.
 El pin público comprometido en el repositorio puede verse con esta
 consulta local. La conexión guest debe reutilizar el alias compuesto
 por nombre e ID de la VM y verificar el hash de la línea de
-`known_hosts` mediante `_noble_host_pin`.
+`known_hosts` contra el pin versionado.
 
 ```bash
 rg -n -A 3 '^NOBLE_HOST_ED25519|^NOBLE_PIN|^INSTANCE(_ID)? *=' \
   scripts/int_hito_a_delivery.py scripts/int_noble_human_access.py
 ```
 
-La rutina `_ssh_public` de Hito A encapsula el túnel IAP, el pin de
-host y la importación y retirada de su propia clave efímera de OS Login.
-El operador original aporta `atomic_file` para comparar la preimagen
-y preservar propietario y modo durante un reemplazo. El operador
-de ampliación debe verificar `SHOW hba_file`, confirmar que cada regla
+El operador de ampliación usa la cuenta humana autorizada, IAP y una
+clave efímera de OS Login. Compara la preimagen y preserva propietario
+y modo durante un reemplazo atómico. Debe verificar `SHOW hba_file`,
+confirmar que cada regla
 prevista aparece exactamente una vez y mantener la línea de loopback
 `127.0.0.1/32` de Noble. Después del reemplazo, inspeccionar
 `pg_hba_file_rules` para comprobar que ambas líneas tienen máscara
@@ -195,25 +196,58 @@ conserva `verify-full` y la CA montada en el Job. Si Google asigna
 direcciones de la mitad original, registrar ese alcance. La consulta
 no modifica el esquema ni accede a registros de usuarios.
 
-### Reconciliación declarativa
+### Coexistencia y reconciliación declarativa
 
-El plan de fundación puede tocar sólo estas dos direcciones de recursos,
-en ambos casos mediante actualización in-place de un solo campo.
+La entrega beta conserva los cinco archivos IaC de la fundación en la
+versión `88bb283a211d8887f93f7f0e3120cdb87b5cdbd7`, con los hashes
+y la custodia exigidos por los controles históricos. La corrida
+`46264526616` registró el rechazo al incorporar esos archivos a la
+candidata porque sus bytes diferían de los revisados. El workflow
+beta mantiene el preflight protegido de red y usa su propio estado
+`terraform/int-beta`. Ese estado no administra la subred ni los
+firewalls de fundación.
+[Validación de la primera candidata](https://github.com/AldemaroCruz/ClipForge/actions/runs/46264526616/artifacts/15311556488)
+
+La ampliación autorizada puede realizarse como intervención acotada,
+con HBA, firewall Noble y subred en ese orden. Debe conservar sus
+recibos con estado previo y posterior. Hasta reconciliar el estado
+`terraform/int/tf-int-01`, mantener suspendidas las aplicaciones de la
+fundación con configuración histórica: proponen el `/26` anterior.
+Esto abarca cualquier repetición de la antigua entrega de Hito A cuya
+entrada `_variables` fija `/26`. La promoción beta sólo puede avanzar
+cuando la lectura nativa confirme el margen necesario y el acceso a
+PostgreSQL haya sido comprobado. Una reversión de beta conserva el
+`/25` y su acceso a PostgreSQL.
+
+El plan nuevo de reconciliación debe refrescar el estado de fundación
+y quedar ligado a la intervención. Antes de aplicarlo, comprobar que
+sólo propone las dos actualizaciones in-place siguientes o que
+constata esos valores si la intervención ya se ejecutó.
 
 | Dirección del recurso | Cambio esperado |
 | --- | --- |
 | `google_compute_subnetwork.private["run"]` | `ip_cidr_range` pasa de `10.80.0.0/26` a `10.80.0.0/25`. |
 | `google_compute_firewall.noble_postgres_from_run[0]` | `source_ranges` pasa de `["10.80.0.0/26"]` a `["10.80.0.0/25"]`. |
 
-El recurso `google_compute_firewall.postgres` en
-`infra/gcp/int-base/main.tf` conserva la fuente `10.80.0.0/26` de
-la VM histórica. `infra/gcp/int-demo-a/runtime.tf` requiere
-`10.80.0.0/25` para el candidato Noble y deriva su regla del CIDR de
-Run. Los tests nativos con proveedor simulado validan ambos firewalls
-y rechazan una solicitud para reducir a `/26`. Usar el `/25` al
-aplicar al estado `terraform/int/tf-int-01`. La antigua entrada
-`_variables` de Hito A fija `/26` en
-`scripts/int_hito_a_delivery.py`; requiere actualización si se vuelve
-a habilitar esa promoción. Sus manifiestos de aceptación y propuestas
-preservan los rangos de la operación histórica. La aplicación beta
-conserva el nombre actual de la subred en `infra/gcp/int-beta/main.tf`.
+La propuesta recuperable fue validada con 27 tests nativos de
+Terraform con proveedor simulado. Conserva la fuente
+`10.80.0.0/26` del firewall histórico, deriva el CIDR de la regla
+Noble del rango de Run y rechaza un intento de reducir a `/26`.
+Puede reconstruirse como `int-direct-vpc-25-767cc42.patch` con esta
+selección exacta.
+
+```bash
+git diff --full-index --binary --no-ext-diff --output=int-direct-vpc-25-767cc42.patch \
+  88bb283a211d8887f93f7f0e3120cdb87b5cdbd7 767cc42f22b71d47e80011eb59c443484fa2401d -- \
+  infra/gcp/int-base/main.tf \
+  infra/gcp/int-base/tests/contracts.tftest.hcl \
+  infra/gcp/int-base/variables.tf \
+  infra/gcp/int-demo-a/runtime.tf \
+  infra/gcp/int-demo-a/tests/noble-runtime.tftest.hcl
+sha256sum int-direct-vpc-25-767cc42.patch
+```
+
+El SHA-256 esperado es
+`4504cc6bb1ea24aeedd07f14a3347af47f1e83468dc71287596a9d10f560ccc0`.
+Los controles y recibos originales conservan las identidades de sus
+operaciones históricas. La reconciliación genera evidencias propias.

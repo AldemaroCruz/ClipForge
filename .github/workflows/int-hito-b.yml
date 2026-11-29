@@ -1252,7 +1252,6 @@ jobs:
               app/main.py|app/int_beta.py|app/static/beta.js|app/static/editorial.js|app/static/mvp.js) ;;
               app/cloud/clip_captions.py|app/cloud/clip_package.py|app/cloud/dispatch.py|app/cloud/editorial_selection.py|app/cloud/pilot.py|app/cloud/publication.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/storage.py|app/cloud/translation.py) ;;
               app/cloud/migrate_beta.py|app/cloud/migrate_progressive.py|app/cloud/progressive.py|app/cloud/progressive_worker.py|app/cloud/worker.py|app/cloud/worker_measurements.py) ;;
-              infra/gcp/int-base/main.tf|infra/gcp/int-base/variables.tf|infra/gcp/int-base/tests/contracts.tftest.hcl|infra/gcp/int-demo-a/runtime.tf|infra/gcp/int-demo-a/tests/noble-runtime.tftest.hcl) ;;
               scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_progressive_baseline.py|scripts/int_hito_progressive_browser.py|scripts/int_progressive_network.py) ;;
               tests/browser_hito_b_e2e.py|tests/test_cloud_progressive_api.py|tests/test_cloud_worker_progressive.py|tests/test_int_progressive_network.py) ;;
               *) printf 'Outside the progressive clip delivery scope: %s\n' "$path" >&2; exit 1 ;;
