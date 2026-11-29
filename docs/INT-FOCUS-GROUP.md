@@ -7,7 +7,7 @@ Ingresá al [portal de ClipForge INT](https://clipforge-int-beta-816643438938.us
 3. Abrí **Mis logos**. Cargá un PNG estático de hasta 5 MiB y 2048 píxeles por lado. El PNG puede tener transparencia.
 4. En **Logo del clip**, activá el logo y elegí el archivo. Ajustá esquina, tamaño, opacidad y margen sobre el encuadre final. La selección inicial coloca el logo arriba a la derecha.
 5. Pulsá **Guardar como estilo** junto a los controles de apariencia. Escribí el nombre y guardá el estilo de subtítulos y el logo juntos. Podés aplicar esa plantilla a otro clip desde **Estilos guardados**.
-6. Abrí **Elegir fragmento del original**. Ajustá inicio y final, entrá en **Editar y subtitular** y revisá **Encuadre vertical**. Guardá el borrador y exportá.
+6. Abrí **Elegir fragmento del original**. Ajustá inicio y final, entrá en **Editar y subtitular** y revisá **Formato y encuadre**. Guardá el borrador y exportá.
 7. Descargá el MP4 de la variante terminada. Los enlaces SRT y VTT guardan el texto y los tiempos. Para obtener un ZIP, marcá las tarjetas de los clips automáticos, recortes manuales o exportaciones de borradores que quieras incluir. El ZIP reúne los archivos disponibles de las variantes que seleccionaste.
 8. Cerrá sesión, volvé a entrar y recuperá el trabajo. Para probar **Eliminar proyecto**, usá un proyecto de prueba. Al confirmarlo desaparece de **Mis trabajos**.
 
@@ -99,6 +99,22 @@ Disponible para cuentas normales de INT en `a38a5a36969dd4fc187a3582a8049b1fbc33
 Enviá los comentarios por escrito por el canal acordado con la variante, el segundo aproximado y las opciones utilizadas.
 
 «E04 técnicamente comprobado; evaluación perceptiva pendiente». Los pares WAV permiten comparar los originales y resultados. Para evaluar la reducción de ruido, el archivo que termina en `nivel-comparable.wav` iguala el nivel de escucha de la muestra. [Muestras de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
+
+## Cambiar formato
+
+C05 está disponible en INT. La ventana de reutilización del worker quedó en 12 s tras comprobar tres cuentas normales. [Ejemplos, capturas y ZIP de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46215010900/artifacts/15292022594)
+
+1. En **Mis trabajos**, abrí la tarjeta de una exportación terminada y pulsá **Cambiar formato**. Se abre un borrador independiente que conserva el recorte y los subtítulos de esa exportación. También podés elegir el formato al preparar un borrador nuevo desde **Editar y subtitular**.
+2. En **Formato y encuadre**, elegí **Vertical 9:16** (1080 × 1920 px), **Cuadrado 1:1** (1080 × 1080 px) u **Horizontal 16:9** (1920 × 1080 px). La resolución indica el tamaño del lienzo de salida. Si el original es pequeño, ampliar el lienzo conserva el detalle disponible en la fuente.
+3. Con **Recortar para llenar**, ajustá **Posición horizontal**, **Posición vertical** y **Zoom**. Con **Encajar completo**, elegí **Negro sólido** o **Desenfocado** en **Fondo al encajar** para las áreas que queden alrededor de la imagen.
+4. Pulsá **Ver encuadre en un fotograma**. Revisá dónde quedan las caras y los bordes del cuadro. En **Vista previa del subtítulo** podés comprobar el texto y el estilo en el lienzo, y el logo si está activado. Después pulsá **Guardar borrador**. Volvé a seleccionarlo en **Borrador guardado** para comprobar que recupera el formato y el encuadre. Cuando esté listo, pulsá **Aprobar y exportar**.
+5. Descargá el MP4 desde la nueva tarjeta. La exportación anterior sigue disponible. Marcá los formatos y las revisiones que quieras descargar en el ZIP. En **Preparar textos para publicar**, podés reutilizar los textos de la revisión fuente si siguen describiendo el clip.
+
+Al cambiar el formato de una exportación existente se conserva su contenido temporal. Si la fuente tiene pausas recortadas, quedan los mismos empalmes. Si ya aprobaste una mejora de audio, la variante la conserva. También conserva el resaltado por palabra cuando la fuente lo tiene y el texto fijo de las variantes traducidas.
+
+Para comentar el encuadre, indicá por escrito qué proporción y modo usaste, el segundo del clip y si ya se veía así en la vista previa.
+
+Las escuchas de D00/D02, E01, E03 y E04 siguen abiertas. Si encontrás una diferencia al comparar la fuente y el resultado, anotá el tramo y qué escuchaste en cada uno. [D00/D02](https://github.com/AldemaroCruz/ClipForge/actions/runs/46153668496/artifacts/15267434009) · [E01](https://github.com/AldemaroCruz/ClipForge/actions/runs/46167894270/artifacts/15273392326) · [E03](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857) · [E04](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
 
 ## Base de continuidad y reversión de logos
 
