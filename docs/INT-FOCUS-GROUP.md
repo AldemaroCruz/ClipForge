@@ -118,7 +118,7 @@ Las escuchas de D00/D02, E01, E03 y E04 siguen abiertas. Si encontrás una difer
 
 ## Usar clips mientras se prepara el proyecto
 
-Este recorrido quedará disponible al promover CF-032 en INT.
+Este recorrido está disponible en INT desde la entrega CF-032.
 
 1. Subí un video en **Mis trabajos** y abrí su detalle. El estado indica cuántos clips están disponibles y cuántos quedan pendientes.
 2. En una tarjeta que muestre **Clip disponible**, podés reproducir o descargar el MP4, corregir subtítulos o guardar un borrador. Las tarjetas nuevas aparecen mientras seguís trabajando.
