@@ -422,6 +422,20 @@ def return_to_manual(item, export, evidence):
             "ready_variants_kept": len(completed_before), "format": item.payload["format"]}
 
 
+def wait_for_reopened_preview(page, expected):
+    # The saved button retains its own hidden flag while the dialog reloads.
+    # Wait for the reopened review and the pinned video, including its metadata.
+    page.wait_for_function("""expected => {
+        const dialog = document.querySelector('#person-follow-dialog');
+        const review = document.querySelector('#person-follow-review');
+        const saved = document.querySelector('#person-follow-open');
+        const video = document.querySelector('#person-follow-preview');
+        return dialog.open && !review.hidden && !saved.hidden && video.getAttribute('src') === expected
+          && video.currentSrc === new URL(expected, document.baseURI).href && video.readyState >= 1
+          && video.videoWidth > 0 && !video.error;
+    }""", arg=expected, timeout=60_000)
+
+
 def export_receipt(item, export, prepared, folder, evidence):
     target = folder / (item.case["id"] + "-export.mp4")
     download(item.page, f"/jobs/{item.job}/exports/{item.id}/files/clip.mp4", target, "video/mp4")
@@ -431,14 +445,12 @@ def export_receipt(item, export, prepared, folder, evidence):
                    "f01_preview_and_saved_mp4_are_identical")
     manual = None
     if item.ui:
+        shutil.copyfile(target, evidence / f"f01-{item.case['id']}-export.mp4")
         item.page.locator("#person-follow-open").click()
         card = item.page.locator(f'[data-person-follow-variant][data-export-id="{item.id}"]')
         card.locator("[data-person-follow]").click()
-        item.page.wait_for_function("() => !document.querySelector('#person-follow-open').hidden")
-        portal.require(item.page.locator("#person-follow-preview").get_attribute("src") == item.view["preview_url"],
-                       "f01_reopen_exact_saved_preview")
+        wait_for_reopened_preview(item.page, item.view["preview_url"])
         manual = return_to_manual(item, export, evidence)
-        shutil.copyfile(target, evidence / f"f01-{item.case['id']}-export.mp4")
     return digest, manual
 
 
