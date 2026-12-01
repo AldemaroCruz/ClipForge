@@ -14,6 +14,7 @@ from app.auth_db import reset_engine
 from app.cloud import clip_captions, clip_package, config, dispatch, migrate_beta, person_follow, project_deletion
 from app.cloud import repository as repo
 from app.cloud import storage
+from app.cloud.worker import _claim
 from app.presentation import Presentation
 from auth_support import auth_environment, prepare_database
 
@@ -110,3 +111,27 @@ class FollowDatabaseTests(TestCase):
         project_deletion.begin(self.owner, self.job)
         with self.assertRaises(HTTPException):
             person_follow.preview_asset(self.job, first["id"], self.owner)
+
+    def test_deletion_rejects_publication_from_a_claimed_follow(self):
+        prepared = person_follow.prepare(self.job, self.request, self.owner)
+        with self.engine.begin() as connection:
+            connection.execute(text("UPDATE cloud_tasks SET status='succeeded' WHERE kind='clip_process'"))
+        with self.engine.connect() as connection:
+            task = _claim(connection, self.job)
+        self.assertEqual((task["kind"], task["item_id"], task["status"]),
+                         ("person_follow", prepared["id"], "running"))
+        with project_deletion.publication(task):
+            pass
+
+        self.assertEqual(project_deletion.begin(self.owner, self.job)["status"], "deleted")
+        with self.assertRaisesRegex(RuntimeError, "no longer permits publication"):
+            with project_deletion.publication(task):
+                self.fail("An invalidated task reached the storage upload")
+        with self.assertRaisesRegex(RuntimeError, "no longer permits task publication"):
+            repo.finish_task(task, {"status": "completed"}, {"clip.mp4": self.asset("late.mp4", "video/mp4")})
+
+        with self.engine.begin() as connection:
+            row = connection.execute(text("SELECT status,fence FROM cloud_tasks WHERE id=:i"),
+                                     {"i": task["id"]}).one()
+            self.assertEqual(row, ("cancelled", task["fence"] + 1))
+            self.assertIsNone(repo.document(self.job, person_follow.KIND, prepared["id"], connection, required=False))

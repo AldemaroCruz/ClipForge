@@ -1,10 +1,13 @@
 """Carry a creator-approved pause edit and audio track through the live F01 check."""
 import hashlib
+from fractions import Fraction
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from app.audio_review import _audio_packets
+from app.audio_review import _audio_packets, _probe, _streams, _track_times
+from app.render import CUT_FRAME_RATE, run_ffmpeg
 from scripts import int_hito_b_browser as portal
 from scripts import int_hito_c_logos_browser as logos
 from scripts import int_hito_d02_browser as editor
@@ -13,6 +16,7 @@ from scripts import int_hito_d02_browser as editor
 PUBLICATION = {"title": "Escena sobre el puente con narración",
                "description": "Fragmento de Tears of Steel con la narración de prueba. Créditos en la muestra.",
                "hashtags": ["#Cine", "#Encuadre"]}
+LOGO_RGB = (21, 209, 191)
 
 
 def _get(page, path):
@@ -34,22 +38,28 @@ def _write(page, path, body, status, *, key=None, method="POST"):
     return response["body"]
 
 
-def _ready(page, path):
+def _ready(page, path, *, export_id=None):
     deadline = monotonic() + 480
     while True:
-        item = _get(page, path)
+        response = _get(page, path)
+        if export_id is None:
+            item = response
+        else:
+            item = next((entry for entry in response["exports"] if entry["id"] == export_id), None)
+            portal.require(item is not None, "f01_preservation_export_missing")
         if item["status"] == "completed":
             return item
-        portal.require(item["status"] in {"queued", "running", "rendering"} and monotonic() < deadline,
+        portal.require(item["status"] in {"queued", "validating", "running", "rendering"} and monotonic() < deadline,
                        f"f01_preservation_render_failed_{item.get('error_code') or item['status']}")
         page.wait_for_timeout(750)
 
 
 def _export(page, root, identity):
-    ready = _ready(page, f"{root}/exports/{identity}")
-    ready["archive_selection"] = next(
-        row["archive_selection"] for row in _get(page, root + "/exports")["exports"] if row["id"] == identity
-    )
+    # Only the public export list provides both the status and the archive selection.
+    ready = _ready(page, root + "/exports", export_id=identity)
+    selection = ready.get("archive_selection")
+    portal.require(isinstance(selection, str) and selection.startswith(f"export:{identity}:"),
+                   "f01_preservation_export_selection")
     return ready
 
 
@@ -58,7 +68,7 @@ def approved_source(page, job_id, _selection, case):
     root = f"/jobs/{job_id}"
     with TemporaryDirectory(prefix="clipforge-f01-logo-") as scratch:
         path = Path(scratch) / "approved-logo.png"
-        logos.png(path, (21, 209, 191))
+        logos.png(path, LOGO_RGB)
         logo = logos.upload_logo(page, path)
     placement = {"id": logo["id"], "revision": logo["revision"], **logos.PLACEMENT}
     clip_duration = case["end"] - case["start"]
@@ -115,12 +125,56 @@ def _file(page, job, identity, suffix, directory):
     return path
 
 
-def verify_preserved(page, job, source, target, directory):
+def _frame_clock(path, scratch):
+    video, audio, duration = _streams(path, scratch / "tracks.json")
+    clock, _, _ = _track_times(video)
+    rows = _probe(path, scratch / "frames.json", "-select_streams", "v:0", "-show_frames",
+                  "-show_entries", "frame=best_effort_timestamp")["frames"]
+    return video, _track_times(audio), duration, tuple(row["best_effort_timestamp"] * clock for row in rows)
+
+
+def _logo_pixels(path, scratch, width, height, placement, at):
+    # The uploaded PNG is 40x80. Its right half switches from full to half
+    # alpha halfway down. Compare the decoded colors with adjacent clear pixels.
+    size = round(min(width, height) * placement["size"] / 100)
+    margin = round(min(width, height) * placement["margin"] / 100)
+    left, top = width - margin - size // 2, margin
+    edge = left + size // 4
+    pixels = scratch / "logo.rgb"
+    run_ffmpeg("-ss", f"{at:.6f}", "-protocol_whitelist", "file,pipe", "-i", path,
+               "-vf", f"crop=32:{size}:{edge - 16}:{top}:exact=1", "-frames:v", 1,
+               "-pix_fmt", "rgb24", "-f", "rawvideo", "-threads", 1, pixels)
+    data = pixels.read_bytes()
+    portal.require(len(data) == 32 * size * 3, "f01_downloaded_logo_frame")
+
+    def average(left, top):
+        offsets = [3 * (y * 32 + x) for y in range(top, top + size // 4) for x in range(left, left + 8)]
+        return [sum(data[index + channel] for index in offsets) / len(offsets) for channel in range(3)]
+
+    samples = []
+    for y, alpha in ((size // 8, 1), (5 * size // 8, .5)):
+        background, draw = average(4, y), average(20, y)
+        opacity = alpha * placement["opacity"] / 100
+        expected = [base + opacity * (color - base) for base, color in zip(background, LOGO_RGB, strict=True)]
+        samples.append({
+            "background": [round(value, 1) for value in background],
+            "logo": [round(value, 1) for value in draw],
+            "error": round(max(abs(a - b) for a, b in zip(draw, expected, strict=True)), 1),
+            "contrast": round(max(abs(a - b) for a, b in zip(draw, background, strict=True)), 1),
+        })
+    return samples
+
+
+def verify_preserved(page, job, source, target, directory, evidence):
     root = f"/jobs/{job}"
     paused, audio = source["pause_origin"], source["audio_origin"]
+    origin = target["person_follow_origin"]
+    plan = paused["plan"]
     portal.require(target["pause_origin"] == paused and target["audio_origin"] == audio
                    and target["logo"] == source["logo"] and target["cues"] == source["cues"]
-                   and target["person_follow_origin"]["timeline"]["plan"] == paused["plan"],
+                   and origin["timeline"] == {"kind": "pauses", "plan": plan}
+                   and origin["source_selection"] == source["archive_selection"]
+                   and origin["original"]["generation"] == paused["source_generation"],
                    "f01_exact_pause_audio_logo_and_caption_provenance")
     hashes = {}
     with TemporaryDirectory(prefix="clipforge-f01-source-verification-", dir=directory) as temporary:
@@ -134,7 +188,29 @@ def verify_preserved(page, job, source, target, directory):
         rendered_video = _file(page, job, target["id"], "mp4", scratch)
         clock = _audio_packets(original_video, scratch / "original-audio.json")
         portal.require(clock == _audio_packets(rendered_video, scratch / "followed-audio.json"), "f01_exact_e04_audio_packets")
-    archive = target.get("archive_selection") or f"export:{target['id']}:1"
+        source_video, source_audio_clock, source_duration, source_frames = _frame_clock(original_video, scratch)
+        follow_video, follow_audio_clock, follow_duration, follow_frames = _frame_clock(rendered_video, scratch)
+        rate = CUT_FRAME_RATE
+        expected_frames = tuple(Fraction(index, rate) for index in range(ceil(Fraction(str(plan["duration"])) * rate)))
+        seam_frames = [Fraction(str(row["output_start"])) for row in plan["kept"][1:]]
+        portal.require(source_audio_clock == follow_audio_clock and abs(source_duration - follow_duration) <= Fraction(1, rate)
+                       and source_frames == follow_frames == expected_frames
+                       and seam_frames and all(seam in follow_frames for seam in seam_frames),
+                       "f01_downloaded_pause_and_audio_clocks")
+        visual = {}
+        for label, video, track in (("approved", original_video, source_video), ("followed", rendered_video, follow_video)):
+            visual[label] = []
+            for at in (.65, float(seam_frames[0]) + .35):
+                visual[label].append(_logo_pixels(video, scratch, track["width"], track["height"], target["logo"], at))
+            portal.require(all(full["error"] <= 30 and half["error"] <= 30
+                               and full["contrast"] >= 34 and half["contrast"] >= 14
+                               for full, half in visual[label]), "f01_downloaded_logo_position_color_and_alpha")
+            run_ffmpeg("-ss", "0.65", "-protocol_whitelist", "file,pipe", "-i", video, "-frames:v", 1,
+                       "-threads", 1, "-update", 1, evidence / f"f01-approved-edits-{label}-logo.png")
+        mp4_hashes = {label: portal.digest_of(video) for label, video in (
+            ("approved", original_video), ("followed", rendered_video),
+        )}
+    archive = target["archive_selection"]
     saved = source["f01_test_publication"]
     reused = editor.browser_post_json(page, root + "/publication/reuse", {
         "selection": archive, "revision": 0, "source_selection": source["archive_selection"],
@@ -142,5 +218,7 @@ def verify_preserved(page, job, source, target, directory):
     })
     portal.require(reused["status"] == 200 and all(
         reused["body"][key] == value for key, value in PUBLICATION.items()), "f01_explicit_same_content_publication_reused")
-    return {"pause_segments": len(paused["plan"]["kept"]), "approved_audio_packets": len(clock),
-            "logo_preserved": True, "subtitles_sha256": hashes, "publication_reused": True}
+    return {"pause_segments": len(plan["kept"]), "seams_seconds": [float(at) for at in seam_frames],
+            "video_frames": len(follow_frames), "approved_audio_packets": len(clock),
+            "logo_preserved": True, "logo_pixels": visual, "mp4_sha256": mp4_hashes,
+            "subtitles_sha256": hashes, "publication_reused": True}

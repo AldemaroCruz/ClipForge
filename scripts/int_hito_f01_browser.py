@@ -175,10 +175,17 @@ def setup_controls(item, folder, viewport):
     identity = item.selection.split(":")[1]
     page.locator(f'[data-export-id="{identity}"] [data-person-follow]').click(timeout=60_000)
     dialog = page.get_by_role("dialog", name="Seguir una persona")
+    frame = dialog.locator("#person-follow-frame:enabled")
+    frame.wait_for(timeout=60_000)
     seek = dialog.locator("#person-follow-time-number")
     seek.fill(str(data["reference_time"]))
     seek.press("Tab")
-    dialog.locator("#person-follow-frame").click()
+    page.wait_for_function("""time => {
+        const slider = document.querySelector('#person-follow-time');
+        const frame = document.querySelector('#person-follow-frame');
+        return Math.abs(slider.valueAsNumber - time) < 1e-8 && !frame.disabled;
+    }""", arg=data["reference_time"], timeout=60_000)
+    frame.click()
     dialog.locator("#person-follow-framing").select_option("crop")
     dialog.locator("#person-follow-format").select_option(data["format"])
     for key in REGION:
@@ -454,7 +461,7 @@ def export_receipt(item, export, prepared, folder, evidence):
     return digest, manual
 
 
-def package(item, export, target, digest):
+def package(item, export, target, digest, *, sidecars=None):
     selection = export["archive_selection"]
     path = f"/jobs/{item.job}/clips.zip?" + urlencode({"selection": selection})
     download(item.page, path, target, "application/zip")
@@ -470,8 +477,18 @@ def package(item, export, target, digest):
         chosen = next((entry for entry in entries if entry.get("export_id") == item.id), None)
         with archive.open(videos[0]) as stream:
             portal.require(file_digest(stream, "sha256").hexdigest() == digest and chosen
+                           and chosen["person_follow"] == export["person_follow_origin"]
                            and chosen["person_follow"]["source_selection"] == item.selection,
                            "f01_zip_exact_saved_export_and_provenance")
+        if sidecars:
+            published = {entry["file"].rsplit(".", 1)[-1]: entry["sha256"] for entry in chosen["files"]}
+            portal.require(published == {"mp4": digest, **sidecars}, "f01_zip_preserved_file_receipts")
+            for suffix, expected in sidecars.items():
+                files = [name for name in names if name.endswith("." + suffix)]
+                portal.require(len(files) == 1, "f01_zip_preserved_subtitle_member")
+                with archive.open(files[0]) as stream:
+                    portal.require(file_digest(stream, "sha256").hexdigest() == expected,
+                                   "f01_zip_preserved_subtitle_bytes")
 
 
 def verify_isolation(items):
@@ -513,7 +530,8 @@ def delete_pending(item, state, args):
     owner["retired"] = True
     checkpoint.save_state(args.state, state)
     return {"job_id": item.job, "prior_state": latest["status"], "click_to_removal_seconds": removal,
-            "late_publication_observation_seconds": watched, "late_publication_status_probes": samples}
+            "late_publication_observation_seconds": watched, "late_publication_status_probes": samples,
+            "late_approval_http_status": rejected["status"]}
 
 
 def acceptance(browser, args, admin, report):
@@ -583,12 +601,19 @@ def acceptance(browser, args, admin, report):
                           "sequence": f"f01-{item.case['id']}-sequence.png"}
                 if manual is not None:
                     result["manual_c05_return"] = manual
-                if item.ui:
-                    package(item, export, evidence / f"f01-{item.case['id']}.zip", digest)
+                sidecars = None
                 if preserved_source:
                     from scripts.int_hito_f01_preservation import verify_preserved
 
-                    result["preservation"] = verify_preserved(item.page, item.job, preserved_source, export, folder)
+                    original = folder / "approved-edits-original.mp4"
+                    download(item.page, f"/jobs/{item.job}/source", original, "video/mp4")
+                    original_sha = portal.digest_of(original)
+                    portal.require(original_sha == info["source_sha256"], "f01_downloaded_original_matches_fixture")
+                    result["preservation"] = verify_preserved(item.page, item.job, preserved_source, export, folder, evidence)
+                    result["preservation"]["original_sha256"] = original_sha
+                    sidecars = result["preservation"]["subtitles_sha256"]
+                if item.ui or preserved_source:
+                    package(item, export, evidence / f"f01-{item.case['id']}.zip", digest, sidecars=sidecars)
                 report["subjects"][item.case["id"]] = result
 
             for item in first:
@@ -600,6 +625,7 @@ def acceptance(browser, args, admin, report):
                 if case["id"] == "approved-edits":
                     from scripts.int_hito_f01_preservation import approved_source
 
+                    report.update(case=case["id"], step="f01_prepare_approved_source")
                     original = manual_source(page, job, case)
                     preserved_source, case = approved_source(page, job, original["archive_selection"], case)
                 item = subject(page, job, case, source=preserved_source)
