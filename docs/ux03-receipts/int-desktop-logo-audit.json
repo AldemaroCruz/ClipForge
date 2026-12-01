@@ -16,5 +16,14 @@
     }
   ],
   "owner": "2315d4df5ff746a49f216c77a6faf79f",
-  "active": false
+  "active": false,
+  "portal_retirement_attempt": {
+    "role": "administrator",
+    "commit": "d3e63b715e0ebf5209b02f7f6169773589c9f0bf",
+    "owner": "2315d4df5ff746a49f216c77a6faf79f",
+    "logo": "87d12528c37d470e92b3c90e7cc11d44",
+    "logo_revision": 1,
+    "http_status": 404,
+    "retired": false
+  }
 }
