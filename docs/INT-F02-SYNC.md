@@ -1,6 +1,6 @@
 # F02 · Contraste audiovisual con desfases
 
-F01 sigue disponible en INT. El contraste de sincronía de Light-ASD y YuNet queda en evaluación local. La configuración seleccionada evitó las decisiones exclusivas en las dos mezclas conocidas, con 39 aciertos de 262 fotogramas de diálogo frente al objetivo de 154. En la entrevista reservada acertó 62 de 852 fotogramas de turnos anotados. La cobertura insuficiente cierra esta iteración sin candidata de producto ni solicitud de aprobación. [Evaluación anterior](INT-F02.md) · [Aceptación y pines de F01](INT-F01.md)
+F01 sigue disponible en INT. La alternativa de contraste temporal de Light-ASD y YuNet quedó cerrada por cobertura insuficiente. Obtuvo 14,9 % en el diálogo conocido frente a 58,8 % de la configuración original y 7,3 % en la entrevista reservada. Dejó 34,52 de sus 37 s en encuadre alternativo y se abstuvo en los 78 fotogramas de las mezclas con solapamiento. Agregó 45,97 s y 116,61 s de análisis local, respectivamente. F02 queda pendiente de integración. [Evaluación anterior](INT-F02.md) · [Aceptación y pines de F01](INT-F01.md)
 
 ## Protocolo y referencias
 
@@ -54,7 +54,9 @@ En las mezclas, las decisiones originales eligieron a A, que formaba parte de la
 | Trabajo adicional de comparar los cinco desplazamientos, incluida la referencia con soporte común | 45,965 s y 360 inferencias | 116,605 s y 890 inferencias |
 | Pico cgroup del lote correspondiente | 428 MiB, ocho casos en 94,485 s | 468 MiB, un caso en 148,225 s |
 
-La imagen de ensayo `sha256:f28fe9302f55d92950ccb6c633a52fa66cfb0f7e1f57a2cf76c569e0476286db` ejecutó con 4 vCPU y 4 GiB sin red. El análisis aplicó los desfases sólo a MFCC de trabajo. La prueba de laboratorio no produjo exportaciones ni abrió cuentas, proyectos o trabajos de INT. El siguiente contraste concreto puede usar un discriminador entrenado para sincronía local de labios y audio, con puntuaciones de negativos desfasados calibradas en material conocido y validación reservada nueva. SyncNet CPU sirve como referencia de investigación. Sus pesos necesitan revisión de derechos antes de cualquier uso distribuido. [SyncNet](https://github.com/joonson/syncnet_python) · [Condiciones de Oxford](https://www.robots.ox.ac.uk/~vgg/software/lipsync/)
+La imagen de ensayo `sha256:f28fe9302f55d92950ccb6c633a52fa66cfb0f7e1f57a2cf76c569e0476286db` ejecutó con 4 vCPU y 4 GiB sin red. El análisis aplicó los desfases sólo a MFCC de trabajo. La prueba de laboratorio no produjo exportaciones ni abrió cuentas, proyectos o trabajos de INT.
+
+SyncNet CPU queda como investigación posterior, con un conjunto conocido y una entrevista reservada nueva. Antes de evaluarla se deben fijar utilidad, precisión A/B, errores de encuadre exclusivo en actividad compartida, cobertura por persona y tiempo máximo en 4 vCPU y 4 GiB. Los objetivos de referencia son 58,8 % de cobertura total, 50 % por persona y 95 % de precisión entre decisiones A/B. El límite de análisis se fija en función de los clips de hasta 60 s y se mide separado de la espera y el render. Revisar las condiciones de los pesos forma parte de esa investigación. [SyncNet](https://github.com/joonson/syncnet_python) · [Condiciones de Oxford](https://www.robots.ox.ac.uk/~vgg/software/lipsync/)
 
 Para reconstruir, usá los insumos y las versiones del [manifiesto de reproducción](../scripts/f02_eval/reproduction.json). El original de Light-ASD se convierte con [convert.py](../scripts/f02_eval/convert.py) y se verifica contra PyTorch CPU. Con un entorno Linux que tenga PyAV 18.1.0, NumPy 2.5.4 y ONNX Runtime 1.31.1, montá los scripts y los insumos como lectura y ejecutá desde `/eval`. Un archivo extraído con `git archive` conserva los bytes registrados en el congelamiento.
 
@@ -76,3 +78,15 @@ La comparación de las corridas generales de `e3079575` y `34ec265` encontró lo
 El recibo protegido de F01 registró `passed_int_beta_review` con 141 hallazgos históricos fuera de beta y 15 de INT revisados. El informe OCI del worker registró 63 MEDIUM y 8 LOW. La revisión y los controles de Hito B conservan su alcance específico de INT. El fallo de `actionlint` de Foundation ya estaba presente en la corrida de F01, mientras que el carril general ejecutó su propio control de `actionlint` correctamente. [Validaciones Hito B](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176003) · [Foundation F01](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176918) · [Foundation 34ec265](https://github.com/AldemaroCruz/ClipForge/actions/runs/46559352757)
 
 INT sigue sirviendo `e3079575e02bbe1cf9c0da3bb82a0bb16825cb3d` con frontend `clipforge-int-beta-00088-dr9`, API `clipforge-int-beta-api-00089-7s5` y worker generación 133. La base de reversión de F02 es F01, con migrador generación 119, 100 reservas diarias UTC y espera editorial de 40 s para `gpt-6-luna`, credencial versión 1. La subred es `10.80.0.0/25` y el worker conserva 4 vCPU, 4 GiB, 12 s de reutilización y tres cupos de admisión. CF-032 conserva su evidencia histórica. El focus group del 2 de diciembre mantiene el recorrido F01 y el feedback escrito. Siguen pendientes la revisión humana continua de fluidez de F01 y las escuchas de D00/D02, E01, E03 y E04. La inspección de esta evaluación se hizo por fotogramas y tramos de referencia. [Pines efectivos](INT-F02.md#base-efectiva) · [Guía del focus group](INT-FOCUS-GROUP.md)
+
+## Copias temporales pendientes
+
+El ejecutor rechazó por política el borrado adicional de estas copias de laboratorio bajo `.ci-local/f02-sync-evidence/`. El rechazo ocurrió antes de ejecutar el borrado. El registro queda separado del estado de INT.
+
+| Grupo | Archivos |
+|---|---|
+| Muestras descartadas y copias preparadas | `erika.webm`, `erika-sheet.png`, `interview.mp4`, `interview.wav`, `korten.webm`, `korten-sheet.png`, `reference-film.webm` |
+| Intentos de regeneración del recorte | `regen-fps-input.mp4`, `regen-fps-output.mp4`, `regen-outputrate-input.mp4`, `regen-outputrate-output.mp4` |
+| Copias de recursos para verificar o anotar | `light_asd.model-check`, `yunet.model-check` y `whisper-tiny/{model.bin,config.json,tokenizer.json,vocabulary.txt}` |
+
+Los contenedores desechables se retiraron al terminar la evaluación. El paquete de resultados y los informes versionados quedan disponibles. El borrado pendiente se conserva en este registro para su tratamiento por el canal autorizado.

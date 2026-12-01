@@ -1,23 +1,41 @@
 # ClipForge INT · guía para el focus group
 
-Ingresá al [portal de ClipForge INT](https://clipforge-int-beta-816643438938.us-central1.run.app) con tu cuenta habitual. Usá un video que puedas compartir con este grupo.
+**Miércoles 2 de diciembre · tres creadores · 35–40 minutos.** Compartí la [guía para creadores](INT-FOCUS-GROUP-CREADORES.md) y asigná una tarea opcional a cada persona. Los tres hacen el recorrido principal. El resumen contiene la ubicación de cada acción, el resultado esperado, los límites de carga, cómo retomar el trabajo y la plantilla de feedback. [Portal INT](https://clipforge-int-beta-816643438938.us-central1.run.app)
 
-1. Subí el video y abrí el trabajo en **Mis trabajos** cuando termine de procesar.
-2. Revisá los clips automáticos. En **Editar subtítulos**, corregí una palabra y comprobá la vista previa. Podés elegir el color con el selector o escribir el HEX exacto.
-3. Abrí **Mis logos**. Cargá un PNG estático de hasta 5 MiB y 2048 píxeles por lado. El PNG puede tener transparencia.
-4. En **Logo del clip**, activá el logo y elegí el archivo. Ajustá esquina, tamaño, opacidad y margen sobre el encuadre final. La selección inicial coloca el logo arriba a la derecha.
-5. Pulsá **Guardar como estilo** junto a los controles de apariencia. Escribí el nombre y guardá el estilo de subtítulos y el logo juntos. Podés aplicar esa plantilla a otro clip desde **Estilos guardados**.
-6. Abrí **Elegir fragmento del original**. Ajustá inicio y final, entrá en **Editar y subtitular** y revisá **Formato y encuadre**. Guardá el borrador y exportá.
-7. Descargá el MP4 de la variante terminada. Los enlaces SRT y VTT guardan el texto y los tiempos. Para obtener un ZIP, marcá las tarjetas de los clips automáticos, recortes manuales o exportaciones de borradores que quieras incluir. El ZIP reúne los archivos disponibles de las variantes que seleccionaste.
-8. Cerrá sesión, volvé a entrar y recuperá el trabajo. Para probar **Eliminar proyecto**, usá un proyecto de prueba. Al confirmarlo desaparece de **Mis trabajos**.
+La prueba usa un video propio de 3–5 minutos por persona. Cada cuenta conserva su trabajo y sus exportaciones. Si las tarjetas automáticas aparecen juntas, anotá el comportamiento observado. Reservá el último tramo para escribir feedback fuera de la aplicación. El envío de contenido a OpenAI sigue el consentimiento de cada creador en **Revisar texto y destino**.
 
-Reemplazar un logo crea una revisión para futuras selecciones. Los borradores, clips y plantillas que ya referencian la revisión anterior conservan su apariencia. Retirarlo quita el logo de la biblioteca y de las plantillas que se apliquen en adelante. Los usos previos y los MP4 ya exportados conservan la revisión guardada.
+## Preparación de INT · 1 de diciembre
 
-Enviá tus comentarios por el canal escrito acordado. Incluí el paso, el resultado y una captura si ayuda a identificar el problema.
+A las 05:42:56 de Guatemala (UTC−6), las lecturas de salud y versión dieron `ok` e `e3079575e02bbe1cf9c0da3bb82a0bb16825cb3d`. La pantalla de acceso responde y los recursos de edición, encuadre y F01 están disponibles. El acceso con una cuenta normal está acreditado por la aceptación del mismo SHA. La repetición de inicio de sesión queda pendiente de disponer de una cuenta sintética por el circuito autorizado. [Aceptación de tres cuentas normales](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176003/artifacts/15440582587)
+
+Los últimos pines verificados por la corrida aceptada son frontend `clipforge-int-beta-00088-dr9`, API `clipforge-int-beta-api-00089-7s5`, worker generación 133 y migrador generación 119. El perfil conserva `10.80.0.0/25`, 4 vCPU, 4 GiB, tres cupos, capacidad de cola de cuatro y 12 s de reutilización. [Digests y configuración aceptados](INT-F02.md#base-efectiva)
+
+El cupo configurado es de 100 reservas al día UTC con OpenAI `gpt-6-luna` y 40 s de espera. A las 05:42:56 de Guatemala, la ruta de configuración exigía una sesión. El cálculo de reservas disponibles usa el contador interno compartido de admisión, incluidos los proyectos eliminados. La credencial local de GCP requiere reautenticación, así que el saldo actual quedó sin lectura. Se conservan las tareas manuales del recorrido si el presupuesto opcional está agotado. [Recibo del perfil editorial](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176003/artifacts/15440582587)
+
+## Revisión humana pendiente
+
+Hacé estas comparaciones breves con los archivos exportados. Para F01 y E01 reproducí cada MP4 de principio a fin con sonido. Para E03 y E04 usá auriculares si tenés. Anotá una fila por comparación.
+
+| Función y duración | Qué comparar y qué revisar |
+|---|---|
+| F01 · 3,1 s con dos personas y 7,7 s en la variante con pausas y audio aprobado | Mirá `f01-two-people-export.mp4` junto a la imagen de referencia y el regreso a encuadre manual. Después reproducí el MP4 de `f01-approved-edits.zip`. ¿El encuadre mantiene a la persona seleccionada? ¿El movimiento y el empalme se sienten naturales durante la reproducción continua? [MP4, referencia, regreso manual y ZIP](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176003/artifacts/15440582587) |
+| D00/D02 · recorte histórico de 10,16 s, entre 18:19,980 y 18:30,140 del original | Compará `d02-source-audio-edges.wav` y `d02-export-audio-edges.wav`, de 2,833 s cada uno. Los WAV `e01-d02-original-start.wav` y `e01-d02-original-end.wav` agregan 4 s de contexto por borde. ¿El inicio y el final conservan las palabras y el contexto esperado? [Par histórico](https://github.com/AldemaroCruz/ClipForge/actions/runs/46153668496/artifacts/15267434009) · [Contexto original](https://github.com/AldemaroCruz/ClipForge/actions/runs/46167894270/artifacts/15273392326) |
+| Segundo recorte D00/D02 · alternativa de 8,608 s con 11,08 s de contexto | El audio y los límites exactos del segundo recorte histórico faltan en el archivo original. Usá como alternativa el recorte posterior de E01, `e01-late-highlight.mp4`, y `e01-new-equivalent-original-context.wav`. Compará ambos bordes con los WAV `e01-new-equivalent-*-audio-edges.wav` de 2,833 s. ¿Se entiende el contexto en ambas entradas al recorte? [Procedencia y alternativa de E01](https://github.com/AldemaroCruz/ClipForge/actions/runs/46167894270/artifacts/15273392326) |
+| E01 · 8,608 s por versión, más muestra corta de 3,363 s | Compará `e01-late-highlight.mp4` con `e01-late-static.mp4`. Escuchá la primera y la última palabra, una repetición de «que» y la pausa cerca de 4,7 s. Usá `e01-short-highlight.mp4` para una segunda revisión. ¿El resaltado acompaña la palabra que se escucha y vuelve al color base en las pausas? [MP4 y audio](https://github.com/AldemaroCruz/ClipForge/actions/runs/46167894270/artifacts/15273392326) |
+| E03 · muestra de 24,0 s antes y 21,1 s después | Reproducí `e03-creator-1.mp4`. Compará los pares `e03-cut-1-*.wav` y `e03-cut-2-*.wav` en 2,2 y 3,8 s del resultado. Los originales duran 2,5 y 2,6 s y cada resultado dura 1,1 s. ¿Los empalmes suenan naturales? Al repetirlo en tu clip, ¿se oyen todavía las pausas que marcaste para conservar? [MP4 y WAV](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857) |
+| E04 · tres pares, 6 s por archivo | Escuchá `e04-1-original.wav` y `e04-3-original.wav` frente a sus respectivos `result-nivel-comparable.wav`. Podés comparar el par 2 con los WAV original y resultado. ¿Entendés mejor la voz? ¿Aparecen efectos molestos, como respiraciones cortadas o un fondo que cambia bruscamente? [Pares con nivel equivalente](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340) |
+
+| Función y archivo | Resultado | Minuto o segundo y observación |
+|---|---|---|
+| | Aceptable / Requiere ajuste | |
+
+La revisión humana continua de F01 y las escuchas de D00/D02, E01, E03 y E04 siguen pendientes hasta recibir una revisión de los archivos. Las pruebas técnicas y las capturas quedan como referencia.
+
+## Recorridos opcionales en detalle
 
 ## Buscar momentos por tema
 
-Disponible en INT en el commit `9e49209aad98f74428b50276836719fd5bd76310`. Cada búsqueda reutiliza la transcripción guardada. Podés pedir hasta cinco propuestas de 20 a 60 segundos. El sistema devuelve las coincidencias que encuentra.
+Aceptación histórica en `9e49209aad98f74428b50276836719fd5bd76310`. Cada búsqueda reutiliza la transcripción guardada. Podés pedir hasta cinco propuestas de 20 a 60 segundos. El sistema devuelve las coincidencias que encuentra.
 
 1. Abrí un proyecto completado con transcripción y desplegá **Buscar momentos por tema**. Probá una idea reconocible del video. «Cómo reparar un freno» y «Ejemplos concretos para principiantes» son ejemplos generales.
 2. Si querés, agregá instrucciones como «evitá la introducción». Indicá el máximo de propuestas y abrí **Revisar texto y destino**. Revisá la transcripción y los datos que se enviarán a OpenAI. Autorizá el envío y generá las propuestas.
@@ -28,7 +46,7 @@ La prueba con voz sintética cubrió todo el video de 20 minutos, incluida una p
 
 ## Crear clip desde la transcripción
 
-Disponible en INT en el commit `e7145844fd9db57df9a5ad20593c8df2da00080f`. Los proyectos nuevos preparan las marcas durante el procesamiento del video.
+Aceptación histórica en `e7145844fd9db57df9a5ad20593c8df2da00080f`. Los proyectos nuevos preparan las marcas durante el procesamiento del video.
 
 1. Abrí un proyecto completado y desplegá **Crear clip desde la transcripción**. Reproducí un pasaje desde su tiempo en la lista.
 2. Seleccioná texto consecutivo con el mouse o marcá inicio y final con los controles de selección. Los controles también funcionan con teclado y en una pantalla estrecha. Revisá el inicio, el final y la duración visible. Los recortes pueden durar de 1 a 60 segundos.
@@ -40,7 +58,7 @@ La prueba en INT llevó un pasaje del minuto 18 de una lectura humana de 20 minu
 
 ## Preparar textos para publicar
 
-Disponible en INT desde el commit `352e0f7f8fdbe6622dd5d798c7c735f43cea6274` para clips automáticos, recortes manuales y exportaciones editoriales o creadas desde la transcripción.
+Aceptación histórica en `352e0f7f8fdbe6622dd5d798c7c735f43cea6274` para clips automáticos, recortes manuales y exportaciones editoriales o creadas desde la transcripción.
 
 1. En la tarjeta de un clip o exportación terminada, abrí **Preparar textos para publicar**. Escribí un título, una descripción o hashtags. Podés cambiar el idioma de los textos.
 2. Si querés sugerencias, elegí el idioma y revisá el texto que se enviará al proveedor. Autorizá el envío, pedí las sugerencias y revisá que se ajusten al audio o a los subtítulos de esa variante. Elegí el título que quieras conservar y editá los campos.
@@ -51,7 +69,7 @@ En la prueba desde una cuenta normal, OpenAI sugirió «Agua de lluvia para el h
 
 ## Resaltar palabra actual
 
-Disponible en INT desde el commit `51da59c5992a88be5114fb69171dedaf9da24eb9`.
+Aceptación histórica en `51da59c5992a88be5114fb69171dedaf9da24eb9`.
 
 En **Subtítulos**, activá **Resaltar palabra actual** y elegí el color base y el activo con el selector o el código HEX. Reproducí el recorte o mové el cabezal para comprobar el efecto. En una pausa del habla, el texto vuelve al color base.
 
@@ -65,7 +83,7 @@ La aceptación comprobó el primer y el último término, las repeticiones, las 
 
 ## Traducir subtítulos
 
-Disponible en INT para cuentas normales desde `a0d5a7c83f7c93f9c71136e054c7dde73c5b05ca`. La aceptación comprobó ambos idiomas en escritorio y en una pantalla estrecha, con correcciones guardadas y un ZIP que incluye las variantes originales y traducidas. [Capturas y exportaciones de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46180247040/artifacts/15277508441)
+Aceptación histórica en `a0d5a7c83f7c93f9c71136e054c7dde73c5b05ca`. La aceptación comprobó ambos idiomas en escritorio y en una pantalla estrecha, con correcciones guardadas y un ZIP que incluye las variantes originales y traducidas. [Capturas y exportaciones de INT](https://github.com/AldemaroCruz/ClipForge/actions/runs/46180247040/artifacts/15277508441)
 
 1. En el editor o en una tarjeta terminada, abrí **Traducir subtítulos**. Elegí la revisión fuente guardada y confirmá el idioma de sus subtítulos. Podés traducir de español a inglés o de inglés a español en recortes de 1 a 60 segundos.
 2. Abrí **Revisar texto y destino** para ver las frases que se enviarían. Si hay cambios sin guardar, el panel indica cuál es la revisión fuente. Autorizá el envío y pedí la traducción. El panel muestra si está en cola, en procesamiento o lista para revisar. Cada intento nuevo usa una reserva del cupo compartido, que se reinicia a medianoche UTC.
@@ -75,7 +93,7 @@ Disponible en INT para cuentas normales desde `a0d5a7c83f7c93f9c71136e054c7dde73
 
 ## Revisar pausas
 
-Disponible en INT para cuentas normales desde `33f565b9c7d345a46f92a447f70a5bc106fea177`. Tres creadores completaron el recorrido. En escritorio se comprobó un clip que pasó de 24,0 a 21,1 s al aprobar dos pausas. En pantalla estrecha se comprobó una variante con subtítulos traducidos estáticos. [Capturas y exportaciones del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857)
+Aceptación histórica en `33f565b9c7d345a46f92a447f70a5bc106fea177`. Tres creadores completaron el recorrido. En escritorio se comprobó un clip que pasó de 24,0 a 21,1 s al aprobar dos pausas. En pantalla estrecha se comprobó una variante con subtítulos traducidos estáticos. [Capturas y exportaciones del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46195314006/artifacts/15284470857)
 
 1. En el editor o en la tarjeta de un clip continuo, abrí **Revisar pausas**, elegí su revisión guardada y pulsá **Analizar pausas**. Se admiten recortes de 1 a 60 segundos y el análisis acústico usa la transcripción y las marcas por palabra disponibles.
 2. Usá **Escuchar con contexto** y marcá exclusivamente las pausas que quieras quitar. El panel muestra los intervalos y las duraciones del original y del resultado. Podés conservar pausas expresivas, respiraciones y sonido ambiente según lo que oigas.
@@ -88,7 +106,7 @@ Las muestras WAV del original y del resultado permiten revisar los dos empalmes 
 
 ## Mejorar audio
 
-Disponible para cuentas normales de INT en `a38a5a36969dd4fc187a3582a8049b1fbc338194`. Se comprobó en escritorio y pantalla estrecha con nivelación, reducción suave y ambas opciones, incluida una variante con dos empalmes. [Capturas y muestras del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
+Aceptación histórica en `a38a5a36969dd4fc187a3582a8049b1fbc338194`. Se comprobó en escritorio y pantalla estrecha con nivelación, reducción suave y ambas opciones, incluida una variante con dos empalmes. [Capturas y muestras del portal](https://github.com/AldemaroCruz/ClipForge/actions/runs/46203995220/artifacts/15287279340)
 
 1. Abrí **Mis trabajos** y elegí una exportación terminada de 1 a 60 segundos. Podés usar una variante de **Revisar pausas**. En la tarjeta, abrí **Mejorar audio**.
 2. Marcá **Nivelar volumen**, **Reducir ruido suavemente** o ambas. Pulsá **Preparar comparación**. Si dejás ambas apagadas, se usa la fuente tal como está.
@@ -141,9 +159,9 @@ La evaluación humana continua de la fluidez de F01 sigue pendiente. Al ver un c
 
 ## Encuadrar según quién habla
 
-Para el focus group del 2 de diciembre, el recorrido disponible en INT es F01, **Seguir una persona**. F02 sigue en evaluación local. Si compartís ejemplos para una futura prueba de F02, indicá el segundo en que cambia el turno, si se ven las dos caras y dónde quedan voces superpuestas o fuera de cuadro. [Evaluación F02](INT-F02-SYNC.md)
+Para el focus group del 2 de diciembre, el recorrido disponible en INT es F01, **Seguir una persona**. El contraste temporal de F02 cerró con cobertura insuficiente. La identificación automática de quién habla queda pendiente de una nueva evaluación técnica. [Evaluación F02](INT-F02-SYNC.md)
 
-## Base de continuidad y reversión de logos
+## Referencia histórica de C06 y logos
 
 | Componente | Pin aceptado |
 |---|---|
