@@ -120,10 +120,38 @@
             <h3 id="clip-caption-heading" tabindex="-1">Editar subtítulos</h3>
             <button id="clip-caption-close" type="button" class="secondary">Cerrar editor</button>
           </div>
+          <p id="clip-caption-project" class="muted"></p>
           <p id="clip-caption-range" class="muted"></p>
           <p id="clip-caption-status" class="status beta-message" role="status"></p>
+          <div class="ux-editor-grid">
+          <div class="ux-editor-media">
           <video id="clip-caption-preview" controls playsinline preload="none" aria-label="Vista previa del clip guardado" hidden></video>
-          <form id="clip-caption-form" hidden>
+          </div>
+          <form id="clip-caption-form" class="ux-editor-controls" data-editor-tools hidden>
+            <div class="ux-editor-actions">
+              <p id="clip-caption-revision" class="muted" role="status"></p>
+              <div class="actions">
+                <button id="clip-caption-save-draft" type="button" class="secondary">Guardar borrador</button>
+                <button id="clip-caption-save" type="submit" aria-describedby="clip-caption-export-note">Exportar</button>
+              </div>
+              <p id="clip-caption-export-note" class="muted" hidden>Si exportás, primero se guardarán los cambios de este borrador.</p>
+            </div>
+            <div class="ux-editor-tools" role="group" aria-label="Herramientas de edición">
+  <button type="button" class="secondary" data-tool="trim" aria-controls="clip-caption-tool-trim">Fragmento</button>
+  <button type="button" class="secondary" data-tool="captions" aria-controls="clip-caption-tool-captions">Subtítulos</button>
+  <button type="button" class="secondary" data-tool="format" aria-controls="clip-caption-tool-format">Formato</button>
+  <button type="button" class="secondary" data-tool="brand" aria-controls="clip-caption-tool-brand">Marca</button>
+</div>
+            <section id="clip-caption-tool-trim" data-editor-tool="trim">
+              <h4>Fragmento del original</h4>
+              <p id="clip-caption-original-range" class="muted"></p>
+              <button id="clip-caption-edit-range" type="button" class="secondary">Editar límites en un borrador</button>
+            </section>
+            <section id="clip-caption-tool-format" data-editor-tool="format">
+              <h4>Formato del clip automático</h4>
+              <p class="muted">Para cambiar la proporción o el encuadre, abrí este clip como borrador en Fragmento.</p>
+            </section>
+            <div id="clip-caption-tool-captions" data-editor-tool="captions">
             <section id="clip-caption-sample" class="caption-sample" aria-labelledby="clip-caption-sample-heading" hidden>
               <h4 id="clip-caption-sample-heading">Vista previa del subtítulo</h4>
               <div class="caption-frame"><span></span></div>
@@ -161,19 +189,29 @@
               <details id="clip-caption-styles" class="caption-styles">
                 <summary>Estilos guardados</summary>
               </details>
-              <details id="clip-caption-logos" class="caption-styles creator-logo-controls">
-                <summary>Logo del clip</summary>
-              </details>
               <p id="clip-caption-empty" class="muted" hidden>Este clip no tiene subtítulos. Puedes añadirlos con «Editar subtítulos».</p>
               <div id="clip-caption-cues"></div>
               <button id="clip-caption-add" type="button" class="secondary">Añadir subtítulo</button>
               <div class="actions">
-                <button id="clip-caption-save" type="submit">Guardar y generar clip</button>
                 <button id="clip-caption-apply-all" type="button" class="secondary">Aplicar a todos los clips</button>
               </div>
             </fieldset>
+            </div>
+            <section id="clip-caption-tool-brand" data-editor-tool="brand">
+              <h4>Marca</h4>
+              <details id="clip-caption-logos" class="caption-styles creator-logo-controls">
+                <summary>Logo del clip</summary>
+              </details>
+              <a href="/?view=styles" data-ux-page="styles">Administrar logos</a>
+            </section>
           </form>
+          </div>
           <div id="clip-caption-downloads" class="actions" role="group" aria-label="Descargas de subtítulos y video" hidden></div>
+          <details id="clip-caption-history" class="caption-styles" hidden>
+            <summary>Exportaciones de este clip</summary>
+            <ul id="clip-caption-history-items"></ul>
+            <p id="clip-caption-history-status" class="status beta-message" role="status"></p>
+          </details>
         </section>
         <section id="transcript-editor" aria-labelledby="transcript-heading" hidden>
           <details id="transcript-details">
@@ -259,18 +297,39 @@
               <button type="button" id="editorial-retry" class="secondary" hidden>Revisar y reintentar análisis</button>
               <div id="editorial-candidates" class="beta-clips"></div>
             </section>
-            <h3>Revisar intervalos</h3>
-            <video id="editorial-source" controls playsinline preload="none" aria-label="Video original para revisión"></video>
             <h3>Borradores</h3>
             <p id="editorial-draft-empty" class="muted">Elige una propuesta para crear un borrador.</p>
             <label id="editorial-draft-label" for="editorial-drafts" hidden>Borrador guardado</label>
             <select id="editorial-drafts" hidden></select>
-            <form id="editorial-draft-form" hidden>
+            <div class="ux-editor-grid">
+            <div class="ux-editor-media">
+              <h3>Video original</h3>
+              <video id="editorial-source" controls playsinline preload="none" aria-label="Video original para revisión"></video>
+              <p id="editorial-draft-status" class="status beta-message" role="status"></p>
+            </div>
+            <form id="editorial-draft-form" class="ux-editor-controls" data-editor-tools hidden>
+              <div class="ux-editor-actions">
+                <p id="editorial-identity" class="muted"></p>
+                <p id="editorial-revision" class="muted" role="status"></p>
+                <div class="actions">
+                  <button type="submit" id="editorial-save" class="secondary">Guardar borrador</button>
+                  <button type="button" id="editorial-export" aria-describedby="editorial-export-note">Aprobar y exportar</button>
+                </div>
+                <p id="editorial-export-note" class="muted" hidden>Si exportás, primero se guardarán los cambios de este borrador.</p>
+              </div>
+              <div class="ux-editor-tools" role="group" aria-label="Herramientas de edición">
+  <button type="button" class="secondary" data-tool="trim" aria-controls="editorial-tool-trim">Fragmento</button>
+  <button type="button" class="secondary" data-tool="captions" aria-controls="editorial-tool-captions">Subtítulos</button>
+  <button type="button" class="secondary" data-tool="format" aria-controls="editorial-tool-format">Formato</button>
+  <button type="button" class="secondary" data-tool="brand" aria-controls="editorial-tool-brand">Marca</button>
+</div>
               <fieldset id="editorial-draft-fields">
                 <legend>Editar borrador</legend>
                 <p id="editorial-transcript-origin" class="muted" hidden></p>
                 <p id="editorial-translation-origin" class="muted" hidden></p>
                 <p id="editorial-format-origin" class="muted" hidden></p>
+                <section id="editorial-tool-trim" data-editor-tool="trim">
+                <h4>Fragmento del original</h4>
                 <label for="editorial-title">Título del clip</label>
                 <input type="text" id="editorial-title" maxlength="120" required>
                 <div class="mvp-range">
@@ -293,7 +352,8 @@
                   <button type="button" id="editorial-range-preview" class="secondary">Reproducir recorte</button>
                   <button type="button" id="editorial-apply-range" class="secondary">Aplicar recorte</button>
                 </div>
-                <section aria-labelledby="editorial-framing-heading">
+                </section>
+                <section id="editorial-tool-format" data-editor-tool="format" aria-labelledby="editorial-framing-heading">
                   <h4 id="editorial-framing-heading">Formato y encuadre</h4>
                   <div class="mvp-range">
                     <div>
@@ -358,7 +418,9 @@
                     </figure>
                   </div>
                 </section>
-                <h4>Subtítulos</h4>
+                <section id="editorial-tool-captions" data-editor-tool="captions">
+                <h4>Subtítulos del recorte</h4>
+                <p class="muted">Los tiempos del texto empiezan en cero dentro del clip.</p>
                 <label class="editorial-check"><input type="checkbox" id="editorial-burn">Incrustar subtítulos en el MP4</label>
                 <div class="mvp-range">
                   <div><label for="editorial-size">Tamaño del texto</label><input type="number" id="editorial-size" min="24" max="120" step="1" value="52" required></div>
@@ -393,22 +455,24 @@
                 <details id="editorial-styles" class="caption-styles">
                   <summary>Estilos guardados</summary>
                 </details>
-                <details id="editorial-logos" class="caption-styles creator-logo-controls">
-                  <summary>Logo del clip</summary>
-                </details>
                 <div id="editorial-cues"></div>
                 <button type="button" id="editorial-add-cue" class="secondary">Añadir subtítulo</button>
-                <p id="editorial-revision" class="muted"></p>
+                </section>
+                <section id="editorial-tool-brand" data-editor-tool="brand">
+                  <h4>Marca</h4>
+                  <details id="editorial-logos" class="caption-styles creator-logo-controls">
+                    <summary>Logo del clip</summary>
+                  </details>
+                  <a href="/?view=styles" data-ux-page="styles">Administrar logos</a>
+                </section>
                 <div class="actions">
-                  <button type="submit" id="editorial-save" class="secondary">Guardar borrador</button>
                   <button type="button" id="editorial-translate" class="secondary">Traducir subtítulos</button>
                   <button type="button" id="editorial-pauses" class="secondary">Revisar pausas</button>
                   <button type="button" id="editorial-translation-source" class="secondary" hidden>Volver a la versión original</button>
-                  <button type="button" id="editorial-export">Aprobar y exportar</button>
                 </div>
               </fieldset>
             </form>
-            <p id="editorial-draft-status" class="status beta-message" role="status"></p>
+            </div>
             <section id="editorial-output" aria-label="Exportaciones editoriales" hidden>
               <h3>Exportaciones aprobadas</h3>
               <div id="editorial-exports" class="beta-clips"></div>

@@ -162,8 +162,8 @@ La medición aceptada usó el mismo original, transcripción, rangos y estilo, c
 | Incremento | Estado | Continuación |
 | --- | --- | --- |
 | UX00 y UX01 | Auditoría publicada y prototipo navegable | [Inventario y diseño](UX-00-01.md). |
-| UX02 | Proyectos, carga y detalle conectados. Preparación y aceptación INT mediante revisión protegida | [Matriz, evidencia y reversión](UX-02.md). |
-| UX03 | Pendiente | Conectar el editor rediseñado a borradores, guardado, exportación y revisión reales. |
+| UX02 | Aceptado en INT, intento 2 de `46674916814` | [Matriz, evidencia y reversión](UX-02.md). |
+| UX03 | Acceso y editor conectados. Aceptación INT pendiente de la corrida protegida | [Cobertura, persistencia y evidencia](UX-03.md). |
 | UX04 | Pendiente | Integrar las herramientas avanzadas y rediseñar la selección y descarga ZIP en UX04.3. |
 
 ## Primer incremento recomendado

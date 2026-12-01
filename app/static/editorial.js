@@ -40,8 +40,29 @@
   }
 
   function request(state, suffix, options = {}) {
-    return auth.json("/jobs/" + state.id + suffix, {...options, signal: state.controller.signal});
+    return auth.sessionJson("/jobs/" + state.id + suffix, {...options, signal: state.controller.signal});
   }
+
+  function mountEditorTools(form, initial) {
+    const controls = [...form.querySelectorAll("button[data-tool]")];
+    const panels = [...form.querySelectorAll("[data-editor-tool]")];
+    const narrow = matchMedia("(max-width: 680px)");
+    function open(tool, reveal = false) {
+      for (const control of controls) control.setAttribute("aria-pressed", String(control.dataset.tool === tool));
+      for (const panel of panels) {
+        panel.toggleAttribute("data-current", panel.dataset.editorTool === tool);
+        if (reveal && !narrow.matches && panel.dataset.editorTool === tool) panel.scrollIntoView({block: "nearest"});
+      }
+    }
+    for (const control of controls) control.addEventListener("click", () => open(control.dataset.tool, true));
+    form.addEventListener("invalid", event => {
+      const panel = event.target.closest("[data-editor-tool]");
+      if (panel && !panel.hasAttribute("data-current")) open(panel.dataset.editorTool);
+    }, true);
+    open(initial);
+    return open;
+  }
+  const draftTool = mountEditorTools(el("draft-form"), "trim");
 
   function sourcePath(state) {
     return "/jobs/" + state.id + "/source";
@@ -420,6 +441,8 @@
     if (view === state) {
       el("draft-fields").disabled = busy;
       el("drafts").disabled = busy;
+      el("save").disabled = busy;
+      el("export").disabled = busy;
     }
   }
 
@@ -483,6 +506,17 @@
       });
       body.headers["Idempotency-Key"] = "manual-draft-" + id + "-"
         + Math.round(options.start * 1000) + "-" + Math.round(options.end * 1000);
+      return request(state, "/drafts", body);
+    });
+  }
+
+  function createClipDraft(id, file, clip, caption, title) {
+    return openNewDraft(id, state => {
+      const body = auth.payload({
+        title, clip_file: file, start: caption.start, end: caption.end,
+        options: {...state.options, ...clip.options, ...caption.style}, cues: caption.cues, logo: caption.logo ?? null,
+      });
+      body.headers["Idempotency-Key"] = "automatic-draft-" + id + "-" + file + "-" + caption.revision;
       return request(state, "/drafts", body);
     });
   }
@@ -1271,7 +1305,7 @@
 
   function setCues(cues, start, end, keepSelection) {
     const duration = Math.round((end - start) * 1000) / 1000;
-    replaceCueRows(el("cues"), cues.map(cue => cueRow(cue, duration, updateSample)), keepSelection);
+    replaceCueRows(el("cues"), cues.map(cue => cueRow(cue, duration, draftStructureChanged)), keepSelection);
   }
 
   function translationDescription(origin) {
@@ -1500,6 +1534,7 @@
   function mountDraft(state, item) {
     const keepSelection = state.draft?.id === item.id;
     if (!keepSelection) {
+      draftTool(item.format_origin ? "format" : "trim");
       draftStyles.reset();
       draftLogos.reset();
       resetFramingPreview();
@@ -1526,6 +1561,7 @@
     el("draft-label").hidden = false;
     el("draft-empty").hidden = true;
     el("title").value = item.title;
+    el("identity").textContent = (document.getElementById("job-title")?.textContent || "Proyecto") + " · " + item.title;
     el("start").max = state.duration;
     el("end").max = state.duration;
     el("start").value = item.start;
@@ -1535,7 +1571,7 @@
     draftLogos.fill(item.logo);
     setCues(item.cues, item.start, item.end, keepSelection);
     configureDraftSource(item);
-    el("revision").textContent = "Revisión guardada " + item.revision;
+    updateDraftRevision();
     updateSample();
     updateFrameControls();
   }
@@ -1568,6 +1604,7 @@
     const time = Math.floor(Math.max(0, state.frameTime) * 1000 + 1e-7) / 1000;
     el(edge).value = time.toFixed(3);
     updateSample();
+    updateDraftRevision();
     status(state, (edge === "start" ? "Inicio" : "Fin") + " ajustado a " + time.toFixed(3)
       + " s del original.", "draft-status");
   }
@@ -1607,6 +1644,19 @@
       });
   }
 
+  function updateDraftRevision(message) {
+    const item = view?.draft;
+    if (!item) return;
+    const clean = formMatches(item);
+    const state = message || (clean ? "Sin cambios" : "Cambios sin guardar");
+    el("revision").textContent = state + " · Revisión guardada " + item.revision;
+    el("export-note").hidden = clean;
+  }
+
+  function draftStructureChanged() {
+    updateSample();
+    updateDraftRevision();
+  }
   async function applyRange(state) {
     const range = rangeFields();
     const previous = state.range;
@@ -1630,6 +1680,10 @@
     if (!state?.draft || state.draftBusy || !draftLogos.reportValidity() || !el("draft-form").reportValidity()) return;
     setDraftBusy(state, true);
     status(state, "", "draft-status");
+    if (action === "save" || action === "export") {
+      updateDraftRevision(action === "export" && formMatches(state.draft)
+        ? "Preparando exportación" : "Guardando borrador");
+    }
     try {
       const range = await applyRange(state);
       if (!visible(state)) return;
@@ -1640,6 +1694,7 @@
         return;
       }
       if (action === "range") {
+        updateDraftRevision();
         status(state, "Recorte aplicado. Guarda el borrador para conservarlo.", "draft-status");
         return;
       }
@@ -1653,10 +1708,12 @@
       }
       if (!visible(state)) return;
       if (action === "save") {
+        updateDraftRevision("Borrador guardado");
         status(state, "Borrador guardado.", "draft-status");
         return;
       }
       const item = state.draft;
+      updateDraftRevision("Preparando exportación de la revisión " + item.revision);
       const options = auth.payload({revision: item.revision});
       options.headers["Idempotency-Key"] = "approved-" + item.id + "-" + item.revision;
       const exported = await request(state, "/drafts/" + item.id + "/exports", options);
@@ -1665,9 +1722,12 @@
         : exported.status === "failed" ? (exported.error || "El render falló.")
         : exported.after_process === true ? "Exportación en cola · espera el turno de este trabajo."
         : "Exportación aprobada y en cola.", "draft-status");
+      updateDraftRevision("Borrador guardado");
       await loadExports(state);
     } catch (error) {
       status(state, error.message, "draft-status");
+      if (view === state && (action === "save" || action === "export")) updateDraftRevision(
+        formMatches(state.draft) && action === "export" ? "Error al solicitar exportación" : "Error al guardar");
     } finally {
       setDraftBusy(state, false);
     }
@@ -1691,7 +1751,7 @@
       configureDraftSource(result);
       draftLogos.fill(result.logo);
       el("burn").checked = burn;
-      el("revision").textContent = "Revisión guardada " + result.revision;
+      updateDraftRevision();
       updateSample();
       await loadDrafts(state);
       return visible(state);
@@ -1704,6 +1764,7 @@
     const title = item.title || "Clip editado";
     const card = node("article", undefined, "beta-clip");
     card.dataset.exportId = item.id;
+    card.dataset.exportStatus = item.status;
     card.dataset.format = item.options?.format ?? framingDefaults.format;
     const hasCues = Array.isArray(item.cues) ? item.cues.length > 0 : true;
     const revision = item.draft_revision ? " · Revisión " + item.draft_revision : "";
@@ -1909,7 +1970,10 @@
   const draftHighlight = mountCaptionHighlight(el, source, paintCaptionSample, {observeFrames: false});
   el("draft-form").addEventListener("submit", event => { event.preventDefault(); void draftAction("save"); });
   el("draft-form").addEventListener("input", event => {
-    if (!event.target.closest(".caption-styles")) updateSample();
+    if (!event.target.closest(".caption-styles")) {
+      updateSample();
+      updateDraftRevision();
+    }
   });
   trackCaptionCue(el("cues"), updateSample);
   el("apply-range").addEventListener("click", () => draftAction("range"));
@@ -1926,7 +1990,7 @@
   el("add-cue").addEventListener("click", () => {
     const range = view.range;
     const duration = Math.round((range.end - range.start) * 1000) / 1000;
-    if (!addCue(el("cues"), duration, updateSample)) {
+    if (!addCue(el("cues"), duration, draftStructureChanged)) {
       status(view, "Ajusta el fin del último subtítulo para añadir otro.", "draft-status");
     }
   });
@@ -1939,11 +2003,11 @@
     if (!source.seeking && previewEnd !== null && source.currentTime >= previewEnd) advancePreview();
   });
 
-  window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft,
+  window.ClipForgeEditorial = {selectJob, createManualDraft, createClipDraft, createTranscriptDraft, openTranslationDraft,
     hasUnsavedChanges: () => Boolean(view?.draft && !el("draft-form").hidden && !formMatches(view.draft)),
     focusSource, formatButton, formatLabel, openFormat, cropRectangle,
     framingProfile: format => Object.hasOwn(profiles, format) ? profiles[format] : null};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
     showCaptionSample, styleControls, fillStyleControls, editorStyle, mountCaptionStyles, mountColorControls, sourceTime,
-    mountHighlightControls, mountCaptionHighlight, highlightExportText};
+    mountHighlightControls, mountCaptionHighlight, highlightExportText, mountEditorTools};
 })();

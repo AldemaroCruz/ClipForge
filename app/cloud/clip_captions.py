@@ -326,11 +326,15 @@ def _plan(connection, doc, item, style, cues, *, inherited=False, render=True, t
         "id": export_id, "job_id": job["id"], "status": "queued", "created_at": time.time(),
         "title": "Clip con estilo de subtítulos", "version": job["version"],
         "clip_file": item["file"], "source_clip": item["file"], "clip_captions": True,
+        "caption_revision": desired["revision"],
         "start": item["start"], "end": item["end"], "options": options, "cues": cues,
         "render_fingerprint": fingerprint, "pilot": True,
     }
+    if settings.get("draft") and all(settings.get(key) == desired.get(key)
+                                     for key in ("style", "cues", "logo", "style_template", "word_highlight")):
+        variant["saved_caption_revision"] = revision
     if template:
-        variant.update(style_template=template, caption_revision=desired["revision"])
+        variant["style_template"] = template
     if logo is not None:
         variant["logo"] = logo
     if highlights:

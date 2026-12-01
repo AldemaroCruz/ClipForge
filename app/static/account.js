@@ -1,11 +1,14 @@
 "use strict";
 const auth = window.ClipForgeAuth;
 const accountElement = id => document.getElementById(id);
-function submitAccount(form, statusId, action) {
+function submitAccount(form, statusId, action, {pending = "", message = error => error.message} = {}) {
   form.addEventListener("submit", async event => {
     event.preventDefault(); const button=form.querySelector("button[type=submit]"),status=accountElement(statusId);
-    button.disabled=true;status.textContent="";
-    try {await action();} catch(error) {status.textContent=error.message;} finally {button.disabled=false;}
+    if (button.disabled) return;
+    button.disabled=true;status.textContent=pending;
+    form.setAttribute("aria-busy", "true");
+    try {await action();} catch(error) {status.textContent=message(error);}
+    finally {button.disabled=false;form.removeAttribute("aria-busy");}
   });
 }
 if (accountElement("login-form")) {
@@ -15,6 +18,13 @@ if (accountElement("login-form")) {
   submitAccount(accountElement("login-form"), "login-status", async () => {
     try {await auth.login(accountElement("username").value,accountElement("password").value);location.replace("/");}
     finally {accountElement("password").value="";}
+  }, {
+    pending: "Iniciando sesión…",
+    message(error) {
+      if (error.status === 401) return "Revisá el usuario y la contraseña.";
+      if (error instanceof TypeError) return "No pudimos conectar con ClipForge. Volvé a intentar.";
+      return error.message;
+    },
   });
 } else {
   let currentUser=null,auditPage=1,recoveryGeneration=0;

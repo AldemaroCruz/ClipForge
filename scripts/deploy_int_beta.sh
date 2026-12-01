@@ -825,28 +825,33 @@ create_progressive_fixture() {
         -movflags +faststart "$video"
 }
 
-ux02_acceptance() {
+workspace_acceptance() {
+    local mode="$1" baseline="$2"
     local video="$DELIVERY_DIR/progressive.mp4" rollout="$reports/after-rollout.json"
-    verify_focused_baseline ux02 "$INT_UX02_ACCEPTANCE"
+    verify_focused_baseline "$mode" "$baseline"
     create_progressive_fixture "$video"
     gcloud auth print-access-token --quiet |
-        python -m scripts.int_progressive_network --report "$reports/ux02-network-before-promotion.json"
+        python -m scripts.int_progressive_network --report "$reports/$mode-network-before-promotion.json"
     : > "$DELIVERY_DIR/focused-promoting"
     apply_beta true "run-$GITHUB_RUN_ID-a$GITHUB_RUN_ATTEMPT" replacement
     capture_rollout after
-    capture_migrator_profile "$reports/ux02-active-migrator.json" "$rollout"
+    capture_migrator_profile "$reports/$mode-active-migrator.json" "$rollout"
     [[ "$(worker_reuse_seconds)" == 12 ]]
-    jq -e --slurpfile base "$INT_UX02_ACCEPTANCE" '
+    jq -e --slurpfile base "$baseline" '
         (.worker_configuration | del(.generation)) == ($base[0].worker_configuration | del(.generation,.reuse_seconds))
         and .editorial == $base[0].baseline.editorial' "$rollout" >/dev/null
-    jq '.worker_configuration += {reuse_seconds:12}' "$rollout" > "$reports/ux02-active-worker.json"
-    browser_acceptance ux02-prepare --video "$video"
-    progressive_case "$rollout" ux02 progressive "$video" "$reports/browser-ux02-prepare.json"
-    browser_acceptance progressive-prepare-fault --video "$video"
-    progressive_case "$rollout" progressive-fault fault "$video" "$reports/browser-progressive-prepare-fault.json"
-    browser_acceptance ux02-delete --video "$video"
+    jq '.worker_configuration += {reuse_seconds:12}' "$rollout" > "$reports/$mode-active-worker.json"
+    browser_acceptance "$mode-prepare" --video "$video"
+    progressive_case "$rollout" "$mode" progressive "$video" "$reports/browser-$mode-prepare.json"
     local phase
-    for phase in ux02-prepare ux02 progressive-fault ux02-delete; do
+    local -a phases=("$mode-prepare" "$mode")
+    if [[ "$mode" == ux02 ]]; then
+        browser_acceptance progressive-prepare-fault --video "$video"
+        progressive_case "$rollout" progressive-fault fault "$video" "$reports/browser-progressive-prepare-fault.json"
+        browser_acceptance ux02-delete --video "$video"
+        phases+=(progressive-fault ux02-delete)
+    fi
+    for phase in "${phases[@]}"; do
         jq -e --arg commit "$GITHUB_SHA" '.commit == $commit and .status == "passed"' "$reports/browser-$phase.json" >/dev/null
     done
 }
@@ -959,7 +964,7 @@ caption_color_cleanup() {
 verify_focused_baseline() {
     local increment="$1" receipt="$2"
     case "$increment" in
-        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04|progressive|f01|ux02) ;;
+        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04|progressive|f01|ux02|ux03) ;;
         *) return 1 ;;
     esac
     [[ "$receipt" == "$reports/$increment-baseline.json" && -f "$receipt" && ! -L "$receipt" ]]
@@ -971,10 +976,10 @@ verify_focused_baseline() {
             commit, frontend_revision, api_revision, worker_image, migrator_image,
             editorial: (.editorial | del(.api_daily_limit))
         }) == ($live | {commit,frontend_revision,api_revision,worker_image,migrator_image,editorial}) and
-        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats" and $increment != "progressive" and $increment != "f01" and $increment != "ux02") or
+        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats" and $increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03") or
            (($expected | {worker_source,worker_cpu,worker_memory}) == ($live | {worker_source,worker_cpu,worker_memory})
             and $live.migrator_source == $expected.commit)) and
-         (($increment != "progressive" and $increment != "f01" and $increment != "ux02") or $live.worker_reuse_seconds == $expected.worker_reuse_seconds))
+         (($increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03") or $live.worker_reuse_seconds == $expected.worker_reuse_seconds))
     ' "$receipt" > /dev/null
 }
 
@@ -1041,11 +1046,14 @@ case "${1:-}" in
             -backend-config=bucket=clipforgebeta2-tfstate-int -backend-config=prefix=terraform/int-beta
         tf validate -no-color
         capture_previous
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}" ]]; then
-            if [[ -n "${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
+            if [[ -n "${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
                 key=f01
                 baseline="${INT_F01_ACCEPTANCE:-}"
-                if [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]; then
+                if [[ -n "${INT_UX03_ACCEPTANCE:-}" ]]; then
+                    key=ux03
+                    baseline="$INT_UX03_ACCEPTANCE"
+                elif [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]; then
                     key=ux02
                     baseline="$INT_UX02_ACCEPTANCE"
                 fi
@@ -1153,7 +1161,7 @@ case "${1:-}" in
         fi
         ;;
     migrate)
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
             if ! run_migration; then
                 restore_migrator_pin
                 exit 1
@@ -1217,8 +1225,10 @@ case "${1:-}" in
             progressive_acceptance
         elif [[ -n "${INT_F01_ACCEPTANCE:-}" ]]; then
             f01_acceptance
+        elif [[ -n "${INT_UX03_ACCEPTANCE:-}" ]]; then
+            workspace_acceptance ux03 "$INT_UX03_ACCEPTANCE"
         elif [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]; then
-            ux02_acceptance
+            workspace_acceptance ux02 "$INT_UX02_ACCEPTANCE"
         elif [[ -n "${INT_DELETION_REPLAY_REPORT:-}" ]]; then
             [[ "$INT_DELETION_REPLAY_REPORT" == "$reports/deletion-replay.json" && ! -L "$INT_DELETION_REPLAY_REPORT" ]]
             jq -e '.schema == "clipforge-int-hito-b-delete-evidence-1" and .status == "passed"
@@ -1251,7 +1261,7 @@ case "${1:-}" in
         if [[ -n "${INT_E04_ACCEPTANCE:-}" && -f "$DELIVERY_DIR/focused-promoting" && "$(worker_reuse_seconds)" != 0 ]]; then
             run jobs update clipforge-int-worker --remove-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS
         fi
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
             restore_migrator_pin
         else
             restore_failed_delivery
@@ -1306,7 +1316,7 @@ case "${1:-}" in
         fi
         ;;
     ux02-cleanup)
-        [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]
+        [[ -n "${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]
         if [[ -f "$DELIVERY_DIR/browser-private.json" ]]; then
             caption_color_cleanup progressive-cleanup
         fi

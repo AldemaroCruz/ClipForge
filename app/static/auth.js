@@ -20,8 +20,8 @@ window.ClipForgeAuth = (() => {
     if (!safeMethods.has((options.method || "GET").toUpperCase()) && token) headers.set("X-CSRF-Token", token);
     return fetch(url, {...options, headers, credentials:"same-origin", cache:"no-store"});
   }
-  async function json(url, options = {}) {
-    const response = await raw(url, options);
+  async function json(url, options = {}, send = raw) {
+    const response = await send(url, options);
     let body;
     try { body = await response.json(); } catch (_) { throw new Error("No se pudo leer la respuesta del servidor."); }
     if (!response.ok) {
@@ -98,5 +98,6 @@ window.ClipForgeAuth = (() => {
     }));
   });
   return {ready, login, recover, logout, json, payload, fetch:authenticatedFetch,
+    sessionJson: (url, options) => json(url, options, authenticatedFetch),
     storageKey:() => user ? `clipforge-last-job:${user.id}` : null};
 })();

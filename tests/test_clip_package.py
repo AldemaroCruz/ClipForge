@@ -220,6 +220,27 @@ class ClipPackageDatabaseTests(unittest.TestCase):
         with self.engine.begin() as connection:
             self.assertEqual(connection.execute(text("SELECT count(*) FROM cloud_tasks")).scalar_one(), 0)
 
+    def test_historical_caption_export_keeps_the_selected_artifact_and_saved_revision(self):
+        caption, _, expected = self.completed_export("caption", extra={
+            "clip_captions": True, "source_clip": SECOND, "clip_file": SECOND,
+            "caption_revision": 4, "saved_caption_revision": 3,
+        })
+        token = f"export:{caption['id']}:1"
+        rows = self.client.get(f"/jobs/{self.job_id}/exports").json()["exports"]
+        row = next(item for item in rows if item["id"] == caption["id"])
+        self.assertEqual(token, row["archive_selection"])
+        response = self.query(tokens=[token])
+        self.assertEqual(response.status_code, 200)
+        with ZipFile(BytesIO(response.content)) as archive:
+            item, = json.loads(archive.read("manifest.json"))["exports"]
+            self.assertEqual(("caption", SECOND, 3, caption["id"]),
+                             (item["kind"], item["clip"], item["caption_revision"], item["export_id"]))
+            for file in item["files"]:
+                content = archive.read(file["file"])
+                self.assertEqual(expected[file["file"]], content)
+                self.assertEqual(sha256(content).hexdigest(), file["sha256"])
+        self.assertEqual(self.query(tokens=[f"export:{caption['id']}:2"], inspect=True).status_code, 409)
+
     def test_export_selection_rejects_stale_foreign_incomplete_and_internal_rows(self):
         another = pilot._reserve(self.principal, "other-zip-project", "other.mp4", 2048)
         elsewhere, _, _ = self.completed_export("editorial", job=another["id"])

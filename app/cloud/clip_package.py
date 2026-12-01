@@ -134,10 +134,16 @@ def export_stem(item):
 
 def _completed_export(document):
     item = document["payload"]
-    if item.get("status") != "completed" or item.get("clip_captions") is True:
+    if item.get("status") != "completed":
         return None, {}
     draft_id = item.get("draft_id")
-    if item.get("pilot") is True and item.get("person_follow_origin"):
+    if item.get("clip_captions") is True:
+        filename = item.get("source_clip")
+        if (item.get("pilot") is not True or not isinstance(filename, str)
+                or not re.fullmatch(r"clip_[0-9]{2}\.mp4", filename) or item.get("clip_file") != filename):
+            return None, {}
+        kind = "caption"
+    elif item.get("pilot") is True and item.get("person_follow_origin"):
         kind = "person_follow"
     elif item.get("pilot") is True and audio_stem(item):
         kind = "audio"
@@ -231,6 +237,9 @@ def prepare(job_id, tokens: list[str], principal, publications=()) -> Package:
                 stem = export_stem(payload) or f"{export_kind}_{item.output_id}"
                 entry = {"kind": export_kind, "export_id": item.output_id, "revision": item.revision, "files": files,
                          "format": export_format(payload)}
+                if export_kind == "caption":
+                    entry.update(clip=payload["source_clip"], caption_revision=payload.get(
+                        "saved_caption_revision", payload.get("caption_revision")))
                 if origin := payload.get("translation_origin"):
                     entry.update(subtitle_language=origin["target_language"], audio_language=origin["audio_language"],
                                  translation_run_id=origin["run_id"], source=origin["source"])

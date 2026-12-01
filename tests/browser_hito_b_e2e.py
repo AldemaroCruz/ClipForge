@@ -519,7 +519,7 @@ class BrowserHitoBTest(unittest.TestCase):
             if method == "GET":
                 source = [self.state["draft"]] if self.state["draft"] else []
                 return {"drafts": list(self.state["translated_drafts"].values()) + source}, 200
-            self.assertTrue(request.headers.get("idempotency-key", "").startswith("manual-draft-"))
+            self.assertTrue(request.headers.get("idempotency-key", "").startswith(("manual-draft-", "automatic-draft-")))
             return self.store_draft(**request.post_data_json), 201
         if path == f"/jobs/{JOB}/drafts/{DRAFT}":
             if method == "PUT":
@@ -683,6 +683,36 @@ class BrowserHitoBTest(unittest.TestCase):
     def until_text(self, selector, contains):
         self.page.wait_for_function("""([selector, contains]) =>
             document.querySelector(selector).textContent.includes(contains)""", arg=[selector, contains])
+
+    def editor_tool(self, form, tool):
+        self.page.locator(f'#{form} button[data-tool="{tool}"]').click()
+
+    def test_ux03_saves_before_export_and_reopens_a_persisted_automatic_revision(self):
+        self.prepare_progressive_fixture({CLIP: "available", "clip_02.mp4": "pending"})
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.get_by_role("button", name="Editar subtítulos", exact=True).click()
+        cue = self.page.locator("#clip-caption-cues textarea").first
+        cue.fill("Texto persistido del recorte.")
+        self.until_text("#clip-caption-revision", "Cambios sin guardar")
+        expect(self.page.locator("#clip-caption-export-note")).to_be_visible()
+        self.editor_tool("clip-caption-form", "format")
+        expect(cue).to_be_hidden()
+        self.editor_tool("clip-caption-form", "captions")
+        expect(cue).to_have_value("Texto persistido del recorte.")
+        self.page.get_by_role("button", name="Guardar borrador", exact=True).click()
+        expect(self.page.locator("#clip-caption-revision")).to_have_text("Borrador guardado · Revisión guardada 4")
+        self.assertEqual([False], [update.get("render", True) for update in self.state["caption_updates"]])
+        self.page.reload()
+        self.page.get_by_role("button", name="Editar subtítulos", exact=True).click()
+        expect(cue).to_have_value("Texto persistido del recorte.")
+        self.page.get_by_role("button", name="Exportar", exact=True).click()
+        self.until_text("#clip-caption-status", "en cola")
+        self.assertEqual([(3, False), (4, True)], [(item["revision"], item.get("render", True))
+                                                  for item in self.state["caption_updates"]])
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
 
     def clip_progress(self):
         plan = self.state["clip_plan"]
@@ -1236,6 +1266,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
         self.page.locator("#editorial-heading").click()
+        self.editor_tool("editorial-draft-form", "captions")
         source_text = self.page.locator("#editorial-cues textarea").first
         source_text.fill("Cambio sin guardar.")
         self.page.locator("#editorial-pauses").click()
@@ -1802,7 +1833,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(preview.locator(".caption-export-note")).to_be_visible()
         editor.get_by_label("Incrustar subtítulos en el MP4").check()
         expect(sample).to_have_text("Frase posterior editada.")
-        editor.get_by_role("button", name="Guardar y generar clip").click()
+        self.page.locator("#clip-caption-save").click()
         self.until_text("#clip-caption-status", "Subtítulos guardados")
         expect(sample).to_have_text("Frase posterior editada.")
         saved = self.state["caption_updates"][-1]
@@ -2119,6 +2150,7 @@ class BrowserHitoBTest(unittest.TestCase):
 
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        self.editor_tool("editorial-draft-form", "captions")
         exercise("editorial")
         expect(self.page.locator("#editorial-sample .caption-export-note")).to_be_visible()
         self.page.locator("#editorial-save").click()
@@ -2130,6 +2162,7 @@ class BrowserHitoBTest(unittest.TestCase):
 
         self.page.reload()
         self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        self.editor_tool("editorial-draft-form", "captions")
         expect(self.page.locator("#editorial-color-hex")).to_have_value("#0000FF")
         expect(self.page.locator("#editorial-color")).to_have_value("#0000ff")
         expect(self.page.locator("#editorial-sample span")).to_have_css("color", "rgb(0, 0, 255)")
@@ -2223,7 +2256,7 @@ class BrowserHitoBTest(unittest.TestCase):
         styles.get_by_role("button", name="Aplicar estilo", exact=True).click()
         expect(styles.get_by_role("status")).to_have_text("Estilo aplicado.")
         self.assertFalse(self.state["caption_updates"][-1]["render"])
-        self.page.get_by_role("button", name="Guardar y generar clip").click()
+        self.page.get_by_role("button", name="Exportar", exact=True).click()
         self.until_text("#clip-caption-status", "Subtítulos guardados")
         self.state["caption"].update(status="completed", output={
             "id": CAPTION, "mp4": variant + ".mp4", "srt": variant + ".srt", "vtt": variant + ".vtt",
@@ -2257,8 +2290,10 @@ class BrowserHitoBTest(unittest.TestCase):
 
         self.page.reload()
         card.get_by_role("button", name="Editar subtítulos").click()
+        self.editor_tool("clip-caption-form", "brand")
         panel.locator("summary").click()
         expect(panel.get_by_label("Logo guardado").locator("option:checked")).to_have_text("Logo de este clip · revisión 1 guardada")
+        self.editor_tool("clip-caption-form", "captions")
         expect(image).to_be_visible()
         expect(link).to_have_attribute("href", variant + ".mp4")
         self.assertEqual([], self.state["selection_posts"])
@@ -2313,6 +2348,7 @@ class BrowserHitoBTest(unittest.TestCase):
         mode.select_option("crop")
         self.assertEqual(reads, self.state["source_reads"])
         self.page.set_viewport_size({"width": 390, "height": 844})
+        self.editor_tool("editorial-draft-form", "format")
         layout = frame.bounding_box()
         self.assertAlmostEqual(9 / 16, layout["width"] / layout["height"], places=2)
 
@@ -2323,6 +2359,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual((0, 12, cues, style), (saved["start"], saved["end"], saved["cues"], saved["style_template"]))
         self.assertEqual(("crop", 1, 1, 2.2), tuple(saved["options"][name]
                          for name in ("framing", "crop_x", "crop_y", "crop_zoom")))
+        self.editor_tool("editorial-draft-form", "captions")
         expect(self.page.locator("#editorial-sample .caption-frame span")).to_have_text("Segmento posterior.")
         self.assertEqual([], self.state["range_posts"])
         self.assertEqual([], self.state["selection_posts"])
@@ -2380,6 +2417,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(overlay.locator('[data-caption-word="w1"]')).to_have_attribute("data-active", "true")
         reads = self.state["source_reads"]
         self.page.set_viewport_size({"width": 390, "height": 844})
+        self.editor_tool("editorial-draft-form", "format")
         for format_name, width, height in (("9:16", 1080, 1920), ("1:1", 1080, 1080), ("16:9", 1920, 1080)):
             chooser.select_option(format_name)
             expect(result).to_have_attribute("data-format", format_name)

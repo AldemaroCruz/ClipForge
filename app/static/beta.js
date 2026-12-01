@@ -272,6 +272,7 @@ async function initBeta() {
   const uploadBurnSubtitles = element("upload-burn-subtitles");
   const caption = suffix => element("clip-caption-" + suffix);
   const captionFields = window.ClipForgeCaptionFields;
+  const captionTool = captionFields?.mountEditorTools(caption("form"), "captions");
   const captionHighlight = captionFields?.mountCaptionHighlight(caption, caption("preview"), paintCaptionSample);
   const logos = window.ClipForgeLogos;
   const deleteDialog = element("project-delete-dialog");
@@ -803,7 +804,14 @@ async function initBeta() {
     logos.show(caption("sample").querySelector(".caption-frame"), null);
     caption("editor").hidden = true;
     caption("form").hidden = true;
+    caption("history").hidden = true;
+    caption("history").open = false;
+    caption("history-items").replaceChildren();
+    caption("history-status").textContent = "";
+    caption("revision").textContent = "";
     caption("fields").disabled = false;
+    caption("tool-brand").inert = false;
+    caption("edit-range").disabled = caption("save-draft").disabled = false;
     caption("cues").replaceChildren();
     caption("downloads").replaceChildren();
     caption("downloads").hidden = true;
@@ -890,6 +898,48 @@ async function initBeta() {
     }
   }
 
+  function showCaptionRevision(view, state) {
+    if (captionView !== view || !view.data) return;
+    caption("revision").textContent = (state || (view.dirty ? "Cambios sin guardar" : "Sin cambios"))
+      + " · Revisión guardada " + view.data.revision;
+    caption("export-note").hidden = view.quick || !view.dirty;
+  }
+
+  async function loadCaptionHistory(view) {
+    if (!view?.data || view.quick) return;
+    const status = caption("history-status");
+    status.textContent = "Consultando las exportaciones…";
+    try {
+      const {exports} = await json("/jobs/" + view.id + "/exports");
+      if (captionView !== view) return;
+      const captionExports = exports.filter(item => item.clip_captions === true
+        && item.status === "completed" && BETA_JOB_ID.test(item.id));
+      window.ClipForgeZip.syncExports(view.id, "caption-history", captionExports);
+      const earlier = captionExports.filter(item => item.source_clip === view.file);
+      caption("history-items").replaceChildren(...earlier.map(item => {
+        const revision = item.saved_caption_revision ?? item.caption_revision;
+        const text = Number.isSafeInteger(revision) ? "Revisión " + revision : "Exportación " + item.id.slice(0, 8);
+        const row = betaText("li", text);
+        const links = betaText("div", "", "actions");
+        const path = "/jobs/" + view.id + "/exports/" + item.id + "/files/clip";
+        const formats = Array.isArray(item.archive_files) ? ["mp4", "srt", "vtt"].filter(kind => item.archive_files.includes(kind))
+          : Array.isArray(item.cues) && item.cues.length ? ["mp4", "srt", "vtt"] : ["mp4"];
+        for (const format of formats) {
+          const link = betaText("a", "Descargar " + format.toUpperCase());
+          link.href = path + "." + format;
+          links.append(link);
+        }
+        row.append(links);
+        const include = zipCheckbox(view.id, "caption-history", item.id, text);
+        if (include) row.append(include);
+        return row;
+      }));
+      status.textContent = earlier.length ? "" : "Todavía no hay exportaciones guardadas para este clip.";
+    } catch (error) {
+      if (captionView === view) status.textContent = error.message;
+    }
+  }
+
   function mountCaptions(view, data, {preserveCues = false} = {}) {
     if (captionView !== view) return;
     if (!Number.isFinite(data.duration) || data.duration <= 0 || !data.style
@@ -898,21 +948,32 @@ async function initBeta() {
     }
     const keepSelection = Boolean(view.data);
     view.data = data;
-    if (!preserveCues) view.dirty = false;
+    view.dirty = false;
+    if (preserveCues) {
+      const current = view.quick ? [...caption("cues").querySelectorAll("textarea")].map((input, index) => ({
+        ...data.cues[index], text: input.value,
+      })) : captionFields.readCues(caption("cues"));
+      view.dirty = current.length !== data.cues.length || current.some((cue, index) => {
+        const saved = data.cues[index];
+        return cue.start !== saved.start || cue.end !== saved.end || cue.text !== saved.text;
+      });
+    }
     caption("range").textContent = view.quick ? "Tiempos dentro del clip."
       : data.start.toFixed(3) + "–" + data.end.toFixed(3)
         + " s del original. Los tiempos de los subtítulos empiezan en cero para este recorte.";
+    caption("original-range").textContent = data.start.toFixed(3) + "–" + data.end.toFixed(3) + " s del original";
     captionFields.fillStyleControls(caption, data.style);
     clipLogos.fill(data.logo);
     if (!preserveCues) {
       const rows = view.quick ? data.cues.map(quickCueRow)
-        : data.cues.map(cue => captionFields.cueRow(cue, data.duration, updateCaptionSample));
+        : data.cues.map(cue => captionFields.cueRow(cue, data.duration, captionStructureChanged));
       captionFields.replaceCueRows(caption("cues"), rows, keepSelection);
     }
     const empty = view.quick && !data.cues.length;
     caption("empty").hidden = !empty;
     caption("save").disabled = empty;
     caption("form").hidden = false;
+    showCaptionRevision(view);
     syncCaptionRender(data);
     updateCaptionSample();
   }
@@ -933,12 +994,16 @@ async function initBeta() {
     editor.dataset.mode = quick ? "quick" : "full";
     editor.hidden = false;
     caption("heading").textContent = (quick ? "Corregir texto" : "Editar subtítulos") + " · Clip " + Number(file.slice(5, 7));
+    caption("project").textContent = element("job-title").textContent;
+    captionTool?.("captions");
     caption("legend").textContent = quick ? "Subtítulos" : "Estilo y sincronización";
     caption("advanced").hidden = quick;
     caption("logos").hidden = quick;
     caption("add").hidden = quick;
     caption("apply-all").hidden = quick;
-    caption("save").textContent = quick ? "Guardar y exportar" : "Guardar y generar clip";
+    caption("save").textContent = quick ? "Guardar y exportar" : "Exportar";
+    caption("save-draft").hidden = quick;
+    caption("history").hidden = quick;
     caption("range").textContent = "";
     caption("status").textContent = "Cargando subtítulos del recorte.";
     caption("heading").focus();
@@ -956,7 +1021,7 @@ async function initBeta() {
     }
   }
 
-  async function saveCaptions(applyAll = false, template = null) {
+  async function saveCaptions(applyAll = false, template = null, draftOnly = false) {
     const view = captionView;
     if (!view?.data || view.busy || !availableClip(view.file)) return false;
     if (view.quick && (applyAll || (!template && !view.data.cues.length))) return false;
@@ -999,8 +1064,8 @@ async function initBeta() {
       })) : captionFields.readCues(caption("cues"));
     }
     const burn = caption("burn").checked;
-    view.busy = true;
-    caption("fields").disabled = true;
+    setCaptionBusy(view, true);
+    showCaptionRevision(view, draftOnly ? "Guardando borrador" : "Guardando ajustes");
     caption("status").textContent = applyAll ? "Aplicando estilo al proyecto." : "Guardando los subtítulos.";
     try {
       const path = applyAll ? "/jobs/" + view.id + "/captions" : captionPath(view.id, view.file);
@@ -1013,6 +1078,7 @@ async function initBeta() {
         body.style_template = {id: template.id, revision: template.revision};
         body.render = false;
       }
+      if (draftOnly) body.render = false;
       const options = auth.payload(body);
       options.method = "PUT";
       const result = await json(path, options);
@@ -1022,24 +1088,45 @@ async function initBeta() {
       if (captionView === view) {
         if (template && !view.quick) {
           caption("burn").checked = burn;
+          view.dirty ||= burn !== data.style.burn_subtitles;
           updateCaptionSample();
         }
-        const action = applyAll ? (limited ? "Estilo guardado para los clips confirmados." : "Estilo del proyecto guardado.")
+        const action = draftOnly ? "Borrador guardado." : applyAll ? (limited ? "Estilo guardado para los clips confirmados." : "Estilo del proyecto guardado.")
           : template ? "Estilo aplicado." : view.quick ? "Corrección guardada." : "Subtítulos guardados.";
         const state = betaCaptionMessage(data, betaCaptionOutput(view.id, view.file, data));
         caption("status").textContent = state ? action + " " + state : action;
+        showCaptionRevision(view, draftOnly ? "Borrador guardado" : undefined);
         await openJob(view.id);
       }
       return captionView === view;
     } catch (error) {
+      showCaptionRevision(view, "Error al guardar");
       if (captionView === view) caption("status").textContent = error.status === 409
         ? betaSafeMessage(error.message, "Actualiza el clip y vuelve a intentarlo.") : error.message;
       if (template) throw error;
       return false;
     } finally {
-      view.busy = false;
-      if (captionView === view) caption("fields").disabled = false;
+      setCaptionBusy(view, false);
     }
+  }
+
+  function setCaptionBusy(view, busy) {
+    view.busy = busy;
+    if (captionView !== view) return;
+    caption("fields").disabled = busy;
+    caption("tool-brand").inert = busy;
+    caption("edit-range").disabled = busy;
+    caption("save-draft").disabled = busy;
+    caption("save").disabled = busy || (view.quick && !view.data.cues.length);
+  }
+
+  async function exportCaptions() {
+    const view = captionView;
+    if (!view?.data || view.busy) return;
+    if (!view.quick && view.dirty) {
+      if (!await saveCaptions(false, null, true) || captionView !== view) return;
+    }
+    await saveCaptions();
   }
 
   async function retryCaptions(file, control) {
@@ -1406,12 +1493,40 @@ async function initBeta() {
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   caption("form").addEventListener("submit", event => {
     event.preventDefault();
-    void saveCaptions();
+    void exportCaptions();
+  });
+  caption("save-draft").addEventListener("click", () => void saveCaptions(false, null, true));
+  caption("history").addEventListener("toggle", () => {
+    if (caption("history").open) void loadCaptionHistory(captionView);
+  });
+  caption("edit-range").addEventListener("click", async () => {
+    const view = captionView;
+    const clip = betaAvailableClips(job).find(item => item.file === view?.file);
+    if (!view?.data || !clip || view.busy) return;
+    if (view.dirty) {
+      if (!window.confirm("Se guardarán los subtítulos antes de abrir el borrador del fragmento. ¿Continuar?")) return;
+      if (!await saveCaptions(false, null, true)) return;
+    }
+    if (captionView !== view) return;
+    setCaptionBusy(view, true);
+    try {
+      if (await window.ClipForgeEditorial?.createClipDraft(
+        view.id, view.file, clip, view.data, "Clip " + Number(view.file.slice(5, 7)))) closeCaptions();
+    } catch (error) {
+      if (captionView === view) caption("status").textContent = error.message;
+    } finally {
+      setCaptionBusy(view, false);
+    }
   });
   function markCaptionEdited() {
     if (!captionView) return;
     captionView.dirty = true;
+    showCaptionRevision(captionView);
     caption("downloads").hidden = true;
+  }
+  function captionStructureChanged() {
+    markCaptionEdited();
+    updateCaptionSample();
   }
   captionFields?.mountColorControls(caption, () => {
     markCaptionEdited();
@@ -1430,7 +1545,7 @@ async function initBeta() {
   caption("apply-all").addEventListener("click", () => saveCaptions(true));
   caption("add").addEventListener("click", () => {
     if (!captionView?.data) return;
-    if (!captionFields.addCue(caption("cues"), captionView.data.duration, updateCaptionSample)) {
+    if (!captionFields.addCue(caption("cues"), captionView.data.duration, captionStructureChanged)) {
       caption("status").textContent = "Ajusta el fin del último subtítulo para añadir otro.";
     }
   });
