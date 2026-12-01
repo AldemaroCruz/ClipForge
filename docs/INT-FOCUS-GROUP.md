@@ -129,13 +129,19 @@ Enviá cualquier comentario por escrito por el canal acordado. Indicá qué acci
 
 ## Seguir una persona en un clip
 
-En los despliegues de INT con F01 habilitado, abrí **Mis trabajos** y elegí **Seguir una persona** en un clip con revisión guardada. Usá **Tiempo de referencia** y **Usar este fotograma**. Dibujá el recuadro sobre una sola persona o ingresá sus cuatro medidas con el teclado.
+F01 está disponible y técnicamente aceptado en INT. Abrí **Mis trabajos** y elegí **Seguir una persona** en un clip con revisión guardada. Usá **Tiempo de referencia** y **Usar este fotograma**. Dibujá el recuadro sobre una sola persona o ingresá sus cuatro medidas con el teclado.
 
 Elegí 9:16, 1:1 o 16:9, el modo **Recortar**, la posición y el zoom fijo. Si la imagen ya cabe completa, la interfaz avisa que hace falta margen para desplazar el recorte. **Preparar seguimiento** usa un cupo del worker. Si el trabajo tiene clips automáticos pendientes, la preparación espera en la cola.
 
 Reproducí la vista previa completa. Los intervalos marcados indican dónde el encuadre sostuvo la última posición válida o volvió a la composición manual. Para seguir a la persona después de una pérdida prolongada, un cambio de plano o un empalme, elegí otra referencia. También podés aceptar explícitamente los intervalos manuales y guardar el resultado tal como aparece. Antes del fotograma elegido se usa el encuadre manual.
 
 **Guardar y exportar variante** guarda el MP4 que revisaste. Podés reabrirlo, elegir esa revisión para el ZIP, reutilizar sus textos de publicación o volver al encuadre manual. Conservá el link de la variante y los tiempos de cualquier pérdida si compartís feedback por el canal acordado. [Detalles y muestras](INT-F01.md)
+
+La evaluación humana continua de la fluidez de F01 sigue pendiente. Al ver un clip completo, anotá el segundo de cualquier salto, corrección tardía o pérdida de encuadre. Las escuchas de D00/D02, E01, E03 y E04 también siguen abiertas. [Muestras de F01](https://github.com/AldemaroCruz/ClipForge/actions/runs/46547176003/artifacts/15440582587)
+
+## Encuadrar según quién habla
+
+F02 está en evaluación local. En INT, el recorrido disponible para probar un encuadre sobre una persona sigue siendo **Seguir una persona**. Si compartís ejemplos para una futura prueba de F02, indicá el segundo en que cambia el turno, si se ven las dos caras y dónde quedan voces superpuestas o fuera de cuadro. [Evaluación F02](INT-F02.md)
 
 ## Base de continuidad y reversión de logos
 
