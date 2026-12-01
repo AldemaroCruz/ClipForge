@@ -38,14 +38,16 @@ PERSONAL_SQL_FILES = frozenset({
     'scripts/personal_sql/29-verify-personal-acl.sql',
     'scripts/personal_sql/90-revoke-personal.sql',
 })
-
-# Public contracts and source fixtures for CI checks. Exact names only;
-# never enumerate config/infra trees or include plans, state, keys or tfvars.
-SUPPORT_FILES = PERSONAL_SQL_FILES | frozenset({
+EVALUATION_PYTHON_FILES = frozenset({
     'scripts/f02_eval/compare.py',
     'scripts/f02_eval/convert.py',
     'scripts/f02_eval/normalize_interview.py',
     'scripts/f02_eval/original.py',
+})
+
+# Public contracts and source fixtures for CI checks. Exact names only;
+# never enumerate config/infra trees or include plans, state, keys or tfvars.
+SUPPORT_FILES = PERSONAL_SQL_FILES | EVALUATION_PYTHON_FILES | frozenset({
     '.github/workflows/ci.yml',
     '.github/workflows/gcp-auth-check.yml',
     '.github/workflows/int-db01-noble-apply.yml',

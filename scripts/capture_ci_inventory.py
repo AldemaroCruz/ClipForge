@@ -13,6 +13,11 @@ from pathlib import Path
 import re
 import sys
 
+if __package__:
+    from .prepare_ci_context import EVALUATION_PYTHON_FILES
+else:
+    from prepare_ci_context import EVALUATION_PYTHON_FILES
+
 
 def normalized_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
@@ -44,13 +49,14 @@ def capture(image_id: str, *, root: Path = Path("/app"),
         "playwright/driver/package/package.json"))
     node = json.loads(driver.read_text(encoding="utf-8"))
     sources = []
-    for directory in ("app", "app/cloud", "scripts"):
-        for path in sorted((root / directory).glob("*.py")):
-            if path.is_symlink() or not path.is_file():
-                raise ValueError("Candidate sources must be regular files.")
-            data = path.read_bytes()
-            sources.append({"path": path.relative_to(root).as_posix(),
-                            "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    paths = [path for directory in ("app", "app/cloud", "scripts") for path in (root / directory).glob("*.py")]
+    paths.extend(root / name for name in EVALUATION_PYTHON_FILES)
+    for path in sorted(paths):
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Candidate sources must be regular files.")
+        data = path.read_bytes()
+        sources.append({"path": path.relative_to(root).as_posix(),
+                        "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
     return {
         "schema_version": 1,
         "image_id": image_id,
