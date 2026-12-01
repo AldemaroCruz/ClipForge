@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ClipForge · Prototipo UX01</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="sample-data.js" defer></script>
+  <script src="workspace.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+  <div class="workspace">
+    <aside class="rail">
+      <a class="brand" href="#proyectos" aria-label="ClipForge, proyectos"><span class="brand-mark" aria-hidden="true">▰</span>ClipForge</a>
+      <nav class="nav" aria-label="Principal">
+        <a href="#proyectos" data-nav="proyectos"><span aria-hidden="true">▦</span> Proyectos</a>
+        <a href="#estilos" data-nav="estilos"><span aria-hidden="true">◇</span> Estilos y logos</a>
+        <a href="#cuenta" data-nav="cuenta"><span aria-hidden="true">◉</span> Cuenta</a>
+      </nav>
+      <details class="demo">
+        <summary>Prototipo local</summary>
+        <p>Proyectos de ejemplo y cambios guardados en este navegador.</p>
+        <button type="button" data-action="empty">Ver biblioteca vacía</button>
+        <button type="button" data-action="reset">Restaurar ejemplos</button>
+      </details>
+    </aside>
+    <main id="contenido" tabindex="-1">
+      <div id="view"></div>
+    </main>
+  </div>
+  <p id="notice" class="toast" role="status" aria-live="polite" aria-atomic="true"></p>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>
