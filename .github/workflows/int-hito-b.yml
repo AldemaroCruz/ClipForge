@@ -108,6 +108,11 @@ on:
         required: false
         type: boolean
         default: false
+      focused_ux04:
+        description: Verify the contextual sidebar and transcript handoff against the accepted UX03 runtime
+        required: false
+        type: boolean
+        default: false
       worker_benchmark_base:
         description: Accepted INT commit to keep serving during an INT worker-only comparison
         required: false
@@ -386,13 +391,13 @@ jobs:
       INT_EDITORIAL_OPENAI_KEY_VERSION: ${{ vars.INT_EDITORIAL_OPENAI_KEY_VERSION }}
       INT_WORKER_BENCHMARK_BASE: ${{ inputs.worker_benchmark_base }}
       INT_ADOPT_WORKER_PROFILE: ${{ inputs.adopt_worker_profile }}
-      TF_VAR_person_follow_enabled: ${{ inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 || vars.INT_PERSON_FOLLOW_ENABLED == 'true' }}
+      TF_VAR_person_follow_enabled: ${{ inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04 || vars.INT_PERSON_FOLLOW_ENABLED == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-          fetch-depth: ${{ (inputs.focused_ux02 || inputs.focused_ux03) && '0' || '8' }}
+          fetch-depth: ${{ (inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04) && '0' || '8' }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -405,7 +410,7 @@ jobs:
         id: setup
         shell: bash
         env:
-          VERIFY_CAPTION_MEDIA_TOOLS: ${{ inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 }}
+          VERIFY_CAPTION_MEDIA_TOOLS: ${{ inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04 }}
         run: |
           set -euo pipefail
           test "$APPROVED_COMMIT" = "$GITHUB_SHA"
@@ -1253,17 +1258,17 @@ jobs:
           printf 'INT_C05_FORMATS_ACCEPTANCE=%s\n' "$receipt" >> "$GITHUB_ENV"
 
       - name: Bind the editor or workspace to the accepted runtime and rollback receipts
-        if: inputs.focused_ux02 || inputs.focused_ux03
+        if: inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04
         shell: bash
         env:
-          WORKSPACE_MODE: ${{ inputs.focused_ux03 && 'ux03' || 'ux02' }}
-          BOTH_WORKSPACE_MODES: ${{ inputs.focused_ux02 && inputs.focused_ux03 }}
+          WORKSPACE_MODE: ${{ inputs.focused_ux04 && 'ux04' || inputs.focused_ux03 && 'ux03' || 'ux02' }}
+          MULTIPLE_WORKSPACE_MODES: ${{ (inputs.focused_ux02 && inputs.focused_ux03) || (inputs.focused_ux04 && (inputs.focused_ux02 || inputs.focused_ux03)) }}
           GH_TOKEN: ${{ github.token }}
           OTHER_MODE: ${{ inputs.reuse_int_provider_evidence || inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.reuse_d01_provider_evidence || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive || inputs.focused_f01 || inputs.worker_benchmark_base != '' || inputs.adopt_worker_profile }}
         run: |
           set -euo pipefail
           test "$OTHER_MODE" = false
-          test "$BOTH_WORKSPACE_MODES" = false
+          test "$MULTIPLE_WORKSPACE_MODES" = false
           base=e3079575e02bbe1cf9c0da3bb82a0bb16825cb3d
           ux_base=26ba9c28f105a495dd5a500db877e63062cb788c
           run_id=46547176003
@@ -1271,7 +1276,15 @@ jobs:
           digest=d0f5630adedadc0990a3ed1d4ee3c5a4bbce50031d3ce5ae51a99a9a48833305
           accepted_phase=f01
           accepted_reports=(browser-f01.json browser-f01-cleanup.json)
-          if [[ "$WORKSPACE_MODE" == ux03 ]]; then
+          if [[ "$WORKSPACE_MODE" == ux04 ]]; then
+            base=d3e63b715e0ebf5209b02f7f6169773589c9f0bf
+            ux_base="$base"
+            run_id=46732001960
+            artifact_id=15534174144
+            digest=43e2bf896205f8f3f54232a460c1e7dbd23d0527e3d6a26ec5293c8b6c7cc55d
+            accepted_phase=ux03
+            accepted_reports=(browser-ux03.json browser-ux03-prepare.json browser-progressive-cleanup.json)
+          elif [[ "$WORKSPACE_MODE" == ux03 ]]; then
             base=81e6c837a0e5a8a4bc3fd1b9ef5c339f42f5055c
             ux_base="$base"
             run_id=46674916814
@@ -1286,6 +1299,15 @@ jobs:
           fi
           git merge-base --is-ancestor "$ux_base" HEAD
           git diff --name-only --no-renames -z "$ux_base" HEAD | while IFS= read -r -d '' path; do
+            if [[ "$WORKSPACE_MODE" == ux04 ]]; then
+              case "$path" in
+                .github/workflows/int-hito-b.yml|app/static/account.html|app/static/account.js|app/static/beta.html|app/static/beta.js|app/static/beta.css|app/static/editorial.js|app/static/transcript.js) ;;
+                docs/BACKLOG.md|docs/UX-03.md|docs/UX-04.1.md|docs/ux03-receipts/int-desktop-zip.json|docs/ux03-receipts/int-mobile-reopen.json|docs/ux03-receipts/int-desktop-logo-audit.json) ;;
+                scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_ux04_browser.py|tests/browser_hito_b_e2e.py) ;;
+                *) printf 'Outside the UX04.1 delivery scope: %s\n' "$path" >&2; exit 1 ;;
+              esac
+              continue
+            fi
             if [[ "$WORKSPACE_MODE" == ux03 ]]; then
               case "$path" in
                 .github/workflows/int-hito-b.yml|app/static/account.js|app/static/auth.js|app/static/login.html|app/static/recover.html|app/static/recover.js) ;;
@@ -1556,7 +1578,7 @@ jobs:
           export_environment_variables: true
           cleanup_credentials: true
       - name: Check the Direct VPC margin for promotion and rollback
-        if: inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03
+        if: inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04
         shell: bash
         run: |
           set -euo pipefail
@@ -1614,7 +1636,7 @@ jobs:
         run: bash scripts/deploy_int_beta.sh prepare
 
       - name: Run the additive PostgreSQL migration from INT
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_ux02 && !inputs.focused_ux03 }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 }}
         env:
           CLIPFORGE_GCP_DEPLOY_TOKEN: ${{ steps.publishing.outputs.access_token }}
           GOOGLE_OAUTH_ACCESS_TOKEN: ${{ steps.terraform_identity.outputs.access_token }}
@@ -1727,6 +1749,8 @@ jobs:
             ${{ env.DELIVERY_DIR }}/reports/browser-ux02*.json
             ${{ env.DELIVERY_DIR }}/reports/browser-ux03*.json
             ${{ env.DELIVERY_DIR }}/reports/ux03-*
+            ${{ env.DELIVERY_DIR }}/reports/browser-ux04*.json
+            ${{ env.DELIVERY_DIR }}/reports/ux04-*
             ${{ env.DELIVERY_DIR }}/reports/ux02-*
             ${{ env.DELIVERY_DIR }}/reports/progressive-*.png
             ${{ env.DELIVERY_DIR }}/reports/progressive-*.zip
@@ -1734,7 +1758,7 @@ jobs:
 
       - name: Replace the public revision and verify persistence
         id: acceptance_verify
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh acceptance-verify
@@ -1753,7 +1777,7 @@ jobs:
 
       - name: Create the three synthetic capacity accounts
         id: capacity_setup
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh capacity-setup
@@ -1770,7 +1794,7 @@ jobs:
 
       - name: Check three near-limit uploads and concurrent processing
         id: capacity_load
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 && steps.reuse_scope.outputs.mode != 'deletion' }}
         run: bash scripts/deploy_int_beta.sh capacity-load
 
       - name: Publish the capacity evidence
@@ -1785,7 +1809,7 @@ jobs:
 
       - name: Export and measure both precise cuts
         id: capacity_cuts
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 && steps.reuse_scope.outputs.mode != 'deletion' }}
         run: bash scripts/deploy_int_beta.sh capacity-cuts
 
       - name: Publish the precise-cut evidence
@@ -1800,7 +1824,7 @@ jobs:
 
       - name: Check three-account editorial acceptance and finish cleanup
         id: capacity_editorial
-        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && steps.reuse_scope.outputs.mode != 'deletion' }}
+        if: ${{ !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && !inputs.focused_c04_styles && !inputs.focused_c05_framing && !inputs.focused_c06_zip && !inputs.focused_creator_logos && !inputs.focused_caption_color && !inputs.focused_mixed_zip && !inputs.focused_d01 && !inputs.focused_d02 && !inputs.focused_d03 && !inputs.focused_e01 && !inputs.focused_e02 && !inputs.focused_e03 && !inputs.focused_e04 && !inputs.focused_c05_formats && !inputs.focused_progressive && !inputs.focused_f01 && !inputs.focused_ux02 && !inputs.focused_ux03 && !inputs.focused_ux04 && steps.reuse_scope.outputs.mode != 'deletion' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh capacity-editorial
@@ -1839,14 +1863,14 @@ jobs:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh f01-cleanup
 
-      - name: Remove only UX02 acceptance projects and accounts
-        if: ${{ always() && (inputs.focused_ux02 || inputs.focused_ux03) && steps.acceptance_open.outcome != 'skipped' }}
+      - name: Remove only the workspace acceptance projects and accounts
+        if: ${{ always() && (inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04) && steps.acceptance_open.outcome != 'skipped' }}
         env:
           INT_BOOTSTRAP_ADMIN_JSON: ${{ secrets.INT_BOOTSTRAP_ADMIN_JSON }}
         run: bash scripts/deploy_int_beta.sh ux02-cleanup
 
       - name: Restore the previous INT components after a failed acceptance
-        if: ${{ always() && !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && (failure() || cancelled()) && (steps.acceptance_open.outcome == 'success' || steps.acceptance_open.outcome == 'failure' || steps.acceptance_open.outcome == 'cancelled' || ((inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03) && steps.deploy_prepare.outcome == 'success')) }}
+        if: ${{ always() && !inputs.adopt_worker_profile && inputs.worker_benchmark_base == '' && (failure() || cancelled()) && (steps.acceptance_open.outcome == 'success' || steps.acceptance_open.outcome == 'failure' || steps.acceptance_open.outcome == 'cancelled' || ((inputs.focused_c04_styles || inputs.focused_c05_framing || inputs.focused_c06_zip || inputs.focused_creator_logos || inputs.focused_caption_color || inputs.focused_mixed_zip || inputs.focused_d01 || inputs.focused_d02 || inputs.focused_d03 || inputs.focused_e01 || inputs.focused_e02 || inputs.focused_e03 || inputs.focused_e04 || inputs.focused_c05_formats || inputs.focused_progressive || inputs.focused_f01 || inputs.focused_ux02 || inputs.focused_ux03 || inputs.focused_ux04) && steps.deploy_prepare.outcome == 'success')) }}
         run: bash scripts/deploy_int_beta.sh rollback
 
       - name: Remove only the work and account prepared for the focused browser check

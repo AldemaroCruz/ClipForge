@@ -91,6 +91,7 @@ if (accountElement("login-form")) {
     accountElement("account-role").textContent=user.is_admin?"Administrador de usuarios":"Usuario";
     if(user.permissions.includes("users:manage")){
       for(const id of ["users-panel","recovery-panel","audit-panel"])accountElement(id).hidden=false;
+      for(const link of document.querySelectorAll("[data-account-admin]"))link.hidden=false;
       try{await refreshUsers();await refreshAudit();}catch(error){accountElement("users-status").textContent=error.message;}
     }
   });

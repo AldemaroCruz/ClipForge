@@ -964,7 +964,7 @@ caption_color_cleanup() {
 verify_focused_baseline() {
     local increment="$1" receipt="$2"
     case "$increment" in
-        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04|progressive|f01|ux02|ux03) ;;
+        c04|c05|c05-formats|c06|logos|caption-color|mixed-zip|d01|d02|d03|e01|e02|e03|e04|progressive|f01|ux02|ux03|ux04) ;;
         *) return 1 ;;
     esac
     [[ "$receipt" == "$reports/$increment-baseline.json" && -f "$receipt" && ! -L "$receipt" ]]
@@ -976,10 +976,10 @@ verify_focused_baseline() {
             commit, frontend_revision, api_revision, worker_image, migrator_image,
             editorial: (.editorial | del(.api_daily_limit))
         }) == ($live | {commit,frontend_revision,api_revision,worker_image,migrator_image,editorial}) and
-        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats" and $increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03") or
+        (($increment != "logos" and $increment != "caption-color" and $increment != "mixed-zip" and $increment != "d01" and $increment != "d02" and $increment != "d03" and $increment != "e01" and $increment != "e02" and $increment != "e03" and $increment != "e04" and $increment != "c05-formats" and $increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03" and $increment != "ux04") or
            (($expected | {worker_source,worker_cpu,worker_memory}) == ($live | {worker_source,worker_cpu,worker_memory})
             and $live.migrator_source == $expected.commit)) and
-         (($increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03") or $live.worker_reuse_seconds == $expected.worker_reuse_seconds))
+         (($increment != "progressive" and $increment != "f01" and $increment != "ux02" and $increment != "ux03" and $increment != "ux04") or $live.worker_reuse_seconds == $expected.worker_reuse_seconds))
     ' "$receipt" > /dev/null
 }
 
@@ -1046,11 +1046,14 @@ case "${1:-}" in
             -backend-config=bucket=clipforgebeta2-tfstate-int -backend-config=prefix=terraform/int-beta
         tf validate -no-color
         capture_previous
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
-            if [[ -n "${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}${INT_UX04_ACCEPTANCE:-}" ]]; then
+            if [[ -n "${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}${INT_UX04_ACCEPTANCE:-}" ]]; then
                 key=f01
                 baseline="${INT_F01_ACCEPTANCE:-}"
-                if [[ -n "${INT_UX03_ACCEPTANCE:-}" ]]; then
+                if [[ -n "${INT_UX04_ACCEPTANCE:-}" ]]; then
+                    key=ux04
+                    baseline="$INT_UX04_ACCEPTANCE"
+                elif [[ -n "${INT_UX03_ACCEPTANCE:-}" ]]; then
                     key=ux03
                     baseline="$INT_UX03_ACCEPTANCE"
                 elif [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]; then
@@ -1161,7 +1164,7 @@ case "${1:-}" in
         fi
         ;;
     migrate)
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}${INT_UX04_ACCEPTANCE:-}" ]]; then
             if ! run_migration; then
                 restore_migrator_pin
                 exit 1
@@ -1225,6 +1228,8 @@ case "${1:-}" in
             progressive_acceptance
         elif [[ -n "${INT_F01_ACCEPTANCE:-}" ]]; then
             f01_acceptance
+        elif [[ -n "${INT_UX04_ACCEPTANCE:-}" ]]; then
+            workspace_acceptance ux04 "$INT_UX04_ACCEPTANCE"
         elif [[ -n "${INT_UX03_ACCEPTANCE:-}" ]]; then
             workspace_acceptance ux03 "$INT_UX03_ACCEPTANCE"
         elif [[ -n "${INT_UX02_ACCEPTANCE:-}" ]]; then
@@ -1261,7 +1266,7 @@ case "${1:-}" in
         if [[ -n "${INT_E04_ACCEPTANCE:-}" && -f "$DELIVERY_DIR/focused-promoting" && "$(worker_reuse_seconds)" != 0 ]]; then
             run jobs update clipforge-int-worker --remove-env-vars CLIPFORGE_INT_WORKER_REUSE_SECONDS
         fi
-        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
+        if [[ -n "${INT_C04_ACCEPTANCE:-}${INT_C05_ACCEPTANCE:-}${INT_C06_ACCEPTANCE:-}${INT_CREATOR_LOGOS_ACCEPTANCE:-}${INT_CAPTION_COLOR_ACCEPTANCE:-}${INT_MIXED_ZIP_ACCEPTANCE:-}${INT_D01_ACCEPTANCE:-}${INT_D02_ACCEPTANCE:-}${INT_D03_ACCEPTANCE:-}${INT_E01_ACCEPTANCE:-}${INT_E02_ACCEPTANCE:-}${INT_E03_ACCEPTANCE:-}${INT_E04_ACCEPTANCE:-}${INT_C05_FORMATS_ACCEPTANCE:-}${INT_PROGRESSIVE_ACCEPTANCE:-}${INT_F01_ACCEPTANCE:-}${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}${INT_UX04_ACCEPTANCE:-}" && ! -f "$DELIVERY_DIR/focused-promoting" ]]; then
             restore_migrator_pin
         else
             restore_failed_delivery
@@ -1316,7 +1321,7 @@ case "${1:-}" in
         fi
         ;;
     ux02-cleanup)
-        [[ -n "${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}" ]]
+        [[ -n "${INT_UX02_ACCEPTANCE:-}${INT_UX03_ACCEPTANCE:-}${INT_UX04_ACCEPTANCE:-}" ]]
         if [[ -f "$DELIVERY_DIR/browser-private.json" ]]; then
             caption_color_cleanup progressive-cleanup
         fi

@@ -1350,8 +1350,8 @@ def main():
     c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup", "c05-formats-recover-cleanup"}
     progressive_modes = {"progressive-prepare-batch", "progressive-baseline", "progressive-prepare",
                          "progressive", "progressive-prepare-fault", "progressive-fault", "progressive-cleanup",
-                         "ux02-prepare", "ux02", "ux02-delete", "ux03-prepare", "ux03"}
-    progressive_state_modes = progressive_modes - {"progressive-prepare-batch", "ux02-prepare", "ux03-prepare"}
+                         "ux02-prepare", "ux02", "ux02-delete", "ux03-prepare", "ux03", "ux04-prepare", "ux04"}
+    progressive_state_modes = progressive_modes - {"progressive-prepare-batch", "ux02-prepare", "ux03-prepare", "ux04-prepare"}
     progressive_video_modes = progressive_modes - {"progressive-cleanup"}
     f01_modes = {"f01", "f01-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
@@ -1497,6 +1497,12 @@ def main():
                     from scripts import int_hito_ux03_browser as ux03
 
                     action = ux03.prepare if args.mode == "ux03-prepare" else ux03.acceptance
+                    action(browser, args, admin, report)
+                elif args.mode in {"ux04-prepare", "ux04"}:
+                    from scripts import int_hito_progressive_browser as progressive
+                    from scripts import int_hito_ux04_browser as ux04
+
+                    action = progressive.prepare if args.mode == "ux04-prepare" else ux04.acceptance
                     action(browser, args, admin, report)
                 elif args.mode in progressive_modes:
                     from scripts import int_hito_progressive_browser as progressive

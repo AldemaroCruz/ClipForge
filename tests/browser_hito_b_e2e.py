@@ -512,9 +512,12 @@ class BrowserHitoBTest(unittest.TestCase):
             if path == selection:
                 return self.state["analysis"], 200
             if path == selection + "/candidates/1/draft" and method == "POST":
-                candidate = self.state["analysis"]["candidates"][0]
+                analysis = self.state["analysis"]
+                candidate = analysis["candidates"][0]
                 return self.store_draft(title=candidate["title"], start=candidate["start"], end=candidate["end"],
-                                        cues=self.cue_fixture()), 201
+                                        cues=self.cue_fixture(), selection_origin={"mode": "llm",
+                                            "analysis_id": analysis["id"], "candidate_id": candidate["id"],
+                                            "search_topic": analysis["spec"]["topic"]}), 201
         if path == f"/jobs/{JOB}/drafts":
             if method == "GET":
                 source = [self.state["draft"]] if self.state["draft"] else []
@@ -2742,6 +2745,34 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
+    def test_ux04_context_tracks_deep_links_and_history_at_390(self):
+        self.state.update(status="completed", transcript_timeline=self.transcript_timeline(ready=True))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        project = ORIGIN + "/?job=" + JOB
+        self.page.goto(project + "#transcript-editor")
+        context = self.page.locator("#workspace-context")
+        expect(self.page.locator("#transcript-heading")).to_be_focused()
+        top = self.page.get_by_role("navigation", name="Principal")
+        expect(top.get_by_role("link")).to_have_count(3)
+        expect(top.get_by_role("button", name="Cerrar sesión")).to_be_visible()
+        expect(self.page.locator('#project-sections a[href="#transcript-editor"]')).to_have_attribute(
+            "aria-current", "location")
+        context.locator("summary").press("Enter")
+        context.get_by_role("link", name="Original y recorte").press("Enter")
+        expect(self.page.locator("#mvp-heading")).to_be_focused()
+        expect(self.page).to_have_url(project + "#mvp-editor")
+        self.page.go_back()
+        expect(self.page).to_have_url(project + "#transcript-editor")
+        expect(self.page.locator("#transcript-heading")).to_be_focused()
+        top.get_by_role("link", name="Estilos y logos").press("Enter")
+        expect(context.get_by_role("navigation", name="En Estilos y logos")).to_be_visible()
+        expect(context.get_by_role("link", name="Mis logos")).to_be_visible()
+        expect(self.page.locator("#project-sections")).to_be_hidden()
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.assertEqual([], self.state["selection_posts"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
     def test_validated_failed_original_can_generate_and_reopen_a_manual_clip(self):
         self.state["status"] = "failed"
         self.page.goto(ORIGIN + "/?job=" + JOB)
@@ -2787,7 +2818,8 @@ class BrowserHitoBTest(unittest.TestCase):
     def test_editorial_consent_replay_and_versioned_subtitles(self):
         self.state["status"] = "completed"
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        self.page.get_by_role("link", name="Búsqueda por tema y borradores").press("Enter")
+        expect(self.page.locator("#editorial-heading")).to_be_focused()
         topic = self.page.get_by_role("textbox", name="Tema", exact=True)
         guidance = self.page.get_by_role("textbox", name="Instrucciones adicionales (opcional)", exact=True)
         topic.fill("  Consejos concretos  ")
@@ -2824,6 +2856,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(card.locator(".editorial-evidence blockquote")).to_have_text("Así se hace.")
         expect(card.get_by_role("button", name="Reproducir intervalo")).to_be_visible()
         self.page.get_by_role("button", name="Crear / abrir borrador").click()
+        expect(self.page.locator("#editorial-identity")).to_be_focused()
         self.page.locator("#editorial-start").fill("393")
         self.page.locator("#editorial-cues textarea").fill("Decisión práctica.\nUna solución.")
         self.page.locator("#editorial-burn").check()
@@ -2836,8 +2869,10 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual(392, self.state["range_posts"][-1]["previous_start"])
 
         self.page.reload()
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
         self.page.locator("#editorial-draft-form").wait_for()
+        self.page.get_by_role("button", name="Ver la propuesta guardada").click()
+        expect(card.get_by_role("button", name="Reproducir intervalo")).to_be_focused()
+        expect(self.page.locator("#editorial-runs")).to_have_value("1" * 32)
         expect(self.page.locator("#editorial-search-topic")).to_contain_text("Consejos concretos")
         expect(self.page.locator("#editorial-search-guidance")).to_contain_text("Evitá promociones.")
         expect(self.page.locator("#editorial-search-limit")).to_contain_text("2")
@@ -2926,11 +2961,14 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.locator("#editorial-save").click()
         expect(self.page.locator("#editorial-draft-status")).to_contain_text("Borrador guardado.")
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
         expect(self.page.locator("#editorial-start")).to_have_value("0.42")
         expect(self.page.locator("#editorial-transcript-origin")).to_have_text(
             "Selección original de la transcripción · 00:00.32–00:02.8")
-        self.page.locator("#transcript-heading").click()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.get_by_role("link", name="Volver a la selección en Transcripción").press("Enter")
+        expect(self.page.locator("#transcript-heading")).to_be_focused()
+        expect(self.page).to_have_url(ORIGIN + "/?job=" + JOB + "#transcript-editor")
+        expect(self.page.locator("#workspace-context")).not_to_have_attribute("open", "")
         expect(list_box.locator(".transcript-selected")).to_have_count(3)
         self.assertEqual([], self.state["selection_posts"])
         self.assertEqual([], self.errors)

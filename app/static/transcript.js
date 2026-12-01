@@ -19,7 +19,7 @@
   }
 
   function request(state, suffix, options = {}) {
-    return auth.json("/jobs/" + state.id + "/transcript-selection" + suffix,
+    return auth.sessionJson("/jobs/" + state.id + "/transcript-selection" + suffix,
       {...options, signal: state.controller.signal});
   }
 
@@ -110,8 +110,9 @@
     setCursor(state, first, true);
   }
 
-  function rememberSelection(id, origin) {
+  function rememberSelection(id, origin, {restore = false} = {}) {
     if (id !== view?.id) return;
+    if (restore) view.selectionTouched = false;
     view.savedSelection = origin;
     if (visible(view) && view.timeline && !view.selectionTouched) showTimeline(view, view.timeline);
   }

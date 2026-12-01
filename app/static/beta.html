@@ -28,13 +28,31 @@
       <a href="/" data-ux-page="projects" aria-current="page">Proyectos</a>
       <a href="/?view=styles" data-ux-page="styles">Estilos y logos</a>
       <a href="/account">Mi cuenta <span data-auth-user></span></a>
-      <a id="workspace-admin" href="/account#users-panel" hidden>Administración</a>
       <button type="button" class="secondary" data-auth-logout>Cerrar sesión</button>
     </nav>
   </header>
   <p id="workspace-session" class="status" role="status">Comprobando tu sesión…</p>
   <p class="status beta-message" role="alert" data-auth-error></p>
-  <main id="beta-workspace" hidden>
+  <main id="beta-workspace" class="ux-workspace-layout" hidden>
+    <aside class="ux-context" aria-label="Navegación contextual">
+      <details id="workspace-context" open>
+        <summary id="workspace-context-heading">En esta área</summary>
+        <nav class="ux-context-links" data-workspace-menu="projects" aria-label="En Proyectos">
+          <a href="#projects-heading" data-context-section>Mis trabajos</a>
+          <a href="#new-job" data-context-section>Cargar video</a>
+        </nav>
+        <nav id="project-sections" class="ux-context-links" data-workspace-menu="project" aria-label="Dentro del proyecto" hidden>
+          <a href="#project-clips" data-context-section>Clips</a>
+          <a href="#transcript-editor" data-context-section data-project-tool="transcript-details">Transcripción</a>
+          <a href="#mvp-editor" data-context-section data-project-tool="mvp-editor-details">Original y recorte</a>
+          <a href="#editorial" data-context-section data-project-tool="editorial-details">Búsqueda por tema y borradores</a>
+        </nav>
+        <nav class="ux-context-links" data-workspace-menu="styles" aria-label="En Estilos y logos" hidden>
+          <a href="#creator-logo-library" data-context-section>Mis logos</a>
+        </nav>
+        <a id="workspace-admin" href="/account#users-panel" hidden>Administración</a>
+      </details>
+    </aside>
     <div id="workspace-content" tabindex="-1">
       <div id="workspace-notice" class="status beta-message" role="status"></div>
       <div id="workspace-library">
@@ -45,7 +63,7 @@
         <div class="ux-library-grid">
         <section class="panel ux-library" aria-labelledby="projects-heading">
           <div class="beta-panel-heading">
-            <h2 id="projects-heading">Mis trabajos</h2>
+            <h2 id="projects-heading" tabindex="-1">Mis trabajos</h2>
             <button id="refresh-projects" type="button" class="secondary">Actualizar</button>
           </div>
           <p id="projects-status" class="status beta-message" role="status"></p>
@@ -100,12 +118,6 @@
           <button id="retry-job" type="button" class="secondary" hidden>Reintentar procesamiento</button>
           <button id="delete-project" type="button" class="secondary beta-danger" hidden>Eliminar proyecto</button>
         </div>
-        <nav id="project-sections" class="ux-tabs" aria-label="Dentro del proyecto" hidden>
-          <a href="#project-clips">Clips</a>
-          <a href="#transcript-editor" data-project-tool="transcript-details">Transcripción</a>
-          <a href="#mvp-editor" data-project-tool="mvp-editor-details">Original y recorte</a>
-          <a href="#editorial" data-project-tool="editorial-details">Búsqueda por tema y borradores</a>
-        </nav>
         <section id="project-clips" aria-labelledby="heuristic-heading" hidden>
         <div class="beta-panel-heading"><h2 id="heuristic-heading" tabindex="-1">Clips automáticos</h2></div>
         <div id="clip-list" class="beta-clips"></div>
@@ -224,7 +236,11 @@
                 <select id="transcript-version"></select>
               </div>
               <p id="transcript-granularity" class="muted"></p>
+              <div class="ux-editor-grid">
+              <div class="ux-editor-media">
               <video id="transcript-source" controls playsinline preload="none" aria-label="Video original para la selección desde la transcripción"></video>
+              </div>
+              <div class="ux-editor-controls">
               <p id="transcript-help" class="muted">Arrastrá para seleccionar texto o elegí un punto y usá «Marcar inicio» y «Marcar final». Con el foco en la transcripción, podés mover ese punto con las flechas.</p>
               <div id="transcript-text" tabindex="0" role="region" aria-label="Transcripción del video" aria-describedby="transcript-help"></div>
               <p id="transcript-cursor" class="status beta-message" role="status"></p>
@@ -242,6 +258,8 @@
               <div class="actions">
                 <button type="button" id="transcript-play-selection" class="secondary" disabled>Escuchar selección</button>
                 <button type="button" id="transcript-create" disabled>Crear clip con esta selección</button>
+              </div>
+              </div>
               </div>
             </div>
           </details>
@@ -297,7 +315,7 @@
               <button type="button" id="editorial-retry" class="secondary" hidden>Revisar y reintentar análisis</button>
               <div id="editorial-candidates" class="beta-clips"></div>
             </section>
-            <h3>Borradores</h3>
+            <h3 id="editorial-drafts-heading" tabindex="-1">Borradores</h3>
             <p id="editorial-draft-empty" class="muted">Elige una propuesta para crear un borrador.</p>
             <label id="editorial-draft-label" for="editorial-drafts" hidden>Borrador guardado</label>
             <select id="editorial-drafts" hidden></select>
@@ -309,8 +327,10 @@
             </div>
             <form id="editorial-draft-form" class="ux-editor-controls" data-editor-tools hidden>
               <div class="ux-editor-actions">
-                <p id="editorial-identity" class="muted"></p>
+                <p id="editorial-identity" class="muted" tabindex="-1"></p>
                 <p id="editorial-revision" class="muted" role="status"></p>
+                <a id="editorial-transcript-return" href="#transcript-editor" data-context-section hidden>Volver a la selección en Transcripción</a>
+                <button type="button" id="editorial-search-return" class="secondary" hidden>Ver la propuesta guardada</button>
                 <div class="actions">
                   <button type="submit" id="editorial-save" class="secondary">Guardar borrador</button>
                   <button type="button" id="editorial-export" aria-describedby="editorial-export-note">Aprobar y exportar</button>
@@ -326,6 +346,7 @@
               <fieldset id="editorial-draft-fields">
                 <legend>Editar borrador</legend>
                 <p id="editorial-transcript-origin" class="muted" hidden></p>
+                <p id="editorial-search-origin" class="muted" hidden></p>
                 <p id="editorial-translation-origin" class="muted" hidden></p>
                 <p id="editorial-format-origin" class="muted" hidden></p>
                 <section id="editorial-tool-trim" data-editor-tool="trim">

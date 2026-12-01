@@ -318,6 +318,9 @@
       }
       if (!visible(state) || sequence !== state.runSequence) return;
       const runs = [...analyses.values()].filter(item => idPattern.test(item.id) && item.mode === "llm");
+      if (state.run?.id === state.runId && state.run?.mode === "llm" && !runs.some(run => run.id === state.runId)) {
+        runs.push(state.run);
+      }
       state.analysisActive = runs.some(item => active(item.status));
       el("history").hidden = !runs.length;
       el("older-runs").hidden = !result.has_more;
@@ -374,6 +377,7 @@
       if (state.analysisActive || active(item.status)) {
         state.runTimer = setTimeout(() => loadRuns(state), 2500);
       }
+      return item;
     } catch (error) {
       status(state, error.message + " Usa «Actualizar análisis» para recuperar el estado.");
     }
@@ -446,6 +450,11 @@
     }
   }
 
+  function focusDraft(state) {
+    document.dispatchEvent(new CustomEvent("clipforge-editor-handoff", {detail: state.id}));
+    el("identity").focus();
+  }
+
   async function createDraft(state, runId, candidateId, control) {
     if (!visible(state) || state.draftBusy) return;
     const current = state.draft;
@@ -457,7 +466,7 @@
       if (!visible(state)) return;
       mountDraft(state, item);
       await loadDrafts(state);
-      el("draft-form").scrollIntoView({block: "nearest"});
+      if (visible(state)) focusDraft(state);
       status(state, "Borrador listo para editar.", "draft-status");
     } catch (error) {
       status(state, error.message);
@@ -521,12 +530,14 @@
     });
   }
 
-  function createTranscriptDraft(id, selection, key) {
-    return openNewDraft(id, state => {
+  async function createTranscriptDraft(id, selection, key) {
+    const opened = await openNewDraft(id, state => {
       const body = auth.payload(selection);
       body.headers["Idempotency-Key"] = key;
       return request(state, "/transcript-selection/drafts", body);
     });
+    if (opened && view?.id === id) focusDraft(view);
+    return opened;
   }
 
   function openTranslationDraft(id, draftId) {
@@ -1552,6 +1563,13 @@
       originNote.replaceChildren();
       delete originNote.dataset.version;
     }
+    el("transcript-return").hidden = origin?.mode !== "transcript";
+    const fromSearch = origin?.mode === "llm" && idPattern.test(origin.analysis_id) && candidatePattern.test(origin.candidate_id);
+    el("search-origin").hidden = !fromSearch;
+    el("search-origin").textContent = fromSearch
+      ? origin.search_topic ? "Propuesta de la búsqueda «" + origin.search_topic + "»." : "Propuesta guardada de búsqueda por tema."
+      : "";
+    el("search-return").hidden = !fromSearch;
     state.range = {start: item.start, end: item.end};
     el("draft-form").hidden = false;
     const draftMenu = el("drafts");
@@ -1899,7 +1917,7 @@
       draftHighlight.sync(null);
       return;
     }
-    source.src = sourcePath(state);
+    if (source.getAttribute("src") !== sourcePath(state)) source.src = sourcePath(state);
     observeSourceFrames(state);
     selectionControls(state);
     if (state.draft) updateSample();
@@ -1935,6 +1953,27 @@
     if (!view || !idPattern.test(event.target.value)) return;
     view.runId = event.target.value;
     void loadRuns(view);
+  });
+  el("transcript-return").addEventListener("click", event => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !view?.draft) return;
+    window.ClipForgeTranscript?.rememberSelection(view.id, view.draft.selection_origin, {restore: true});
+  });
+  el("search-return").addEventListener("click", async () => {
+    const state = view;
+    const origin = state?.draft?.selection_origin;
+    if (!visible(state) || !origin || el("search-return").hidden) return;
+    clearTimeout(state.runTimer);
+    state.runId = origin.analysis_id;
+    const sequence = (state.runSequence || 0) + 1;
+    state.runSequence = sequence;
+    const item = await loadRun(state, state.runId, sequence);
+    if (!item || !visible(state) || state.runSequence !== sequence) return;
+    const runs = el("runs");
+    if (![...runs.options].some(option => option.value === item.id)) runs.append(new Option(runLabel(item), item.id));
+    runs.value = item.id;
+    el("history").hidden = false;
+    const candidate = el("candidates").querySelector('[data-candidate-id="' + origin.candidate_id + '"]');
+    candidate?.querySelector("button")?.focus();
   });
   el("older-runs").addEventListener("click", event => {
     if (!visible(view)) return;

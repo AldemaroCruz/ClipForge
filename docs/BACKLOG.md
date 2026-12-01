@@ -164,7 +164,8 @@ La medición aceptada usó el mismo original, transcripción, rangos y estilo, c
 | UX00 y UX01 | Auditoría publicada y prototipo navegable | [Inventario y diseño](UX-00-01.md). |
 | UX02 | Aceptado en INT, intento 2 de `46674916814` | [Matriz, evidencia y reversión](UX-02.md). |
 | UX03 | Desplegado y aceptado en INT en la corrida `46732001960` | [Cobertura, persistencia y evidencia](UX-03.md). |
-| UX04 | Pendiente | Integrar las herramientas avanzadas y rediseñar la selección y descarga ZIP en UX04.3. |
+| UX04.1 | Implementación en validación | [Lateral contextual, transcripción y búsqueda](UX-04.1.md). |
+| UX04.2 y UX04.3 | Pendientes | Integrar las herramientas avanzadas restantes y rediseñar la selección y descarga ZIP. |
 
 ## Primer incremento recomendado
 
