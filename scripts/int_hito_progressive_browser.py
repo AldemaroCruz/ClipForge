@@ -22,7 +22,7 @@ ACTIVE = {"validating", "transcribing", "rendering"}
 TIMEOUT = 540
 FIXTURE_NAME = "progressive.mp4"
 EDIT = "Frase corregida en la revisión de publicación progresiva."
-PREPARED_UPLOAD_LABELS = {"batch", "progressive", "fault"}
+PREPARED_UPLOAD_LABELS = {"batch", "progressive", "fault", "delete"}
 HELD = "Carga preparada para la comprobación de publicación progresiva."
 FAULT_CLIP = "clip_02.mp4"
 
@@ -100,10 +100,11 @@ def owned(page, actor, commit):
                    and user["is_admin"] is False, "progressive_normal_owner")
 
 
-def upload_reserved(page, args, state, actor, label):
+def upload_reserved(page, args, state, actor, label, *, interrupt=False):
     """Upload normally and stop this browser's request just before activation."""
     timestamps = {}
     held, failed = [], []
+    transfers = {"interrupted": False, "resumed": False, "session": None}
     start_route = re.compile(re.escape(portal.PUBLIC) + r"/beta/uploads/([a-f0-9]{32})/start$")
 
     def response(item):
@@ -126,7 +127,19 @@ def upload_reserved(page, args, state, actor, label):
         held.append(match.group(1))
         route.fulfill(status=409, json={"detail": HELD})
 
+    def interrupt_second_block(route):
+        content_range = route.request.headers.get("content-range", "")
+        if content_range.startswith("bytes 8388608-") and not transfers["interrupted"]:
+            transfers.update(interrupted=True, session=route.request.url)
+            route.abort()
+        else:
+            if content_range.startswith("bytes */") and route.request.url == transfers["session"]:
+                transfers["resumed"] = True
+            route.fallback()
+
     page.route(start_route, hold_start)
+    if interrupt:
+        page.route(portal.STORAGE + "/**", interrupt_second_block)
     page.on("response", response)
     try:
         page.locator("#upload-video").set_input_files(str(args.video))
@@ -136,6 +149,8 @@ def upload_reserved(page, args, state, actor, label):
         page.get_by_text(HELD, exact=True).wait_for(timeout=360_000)
         portal.require(not failed and label in actor["projects"] and "storage_upload_completed_epoch" in timestamps,
                        "progressive_browser_upload_receipts")
+        if interrupt:
+            portal.require(transfers["interrupted"] and transfers["resumed"], "ux02_multiblock_same_session")
         job = actor["projects"][label]
         item = capacity.facts(page, f"/jobs/{job}")
         portal.require(held == [job] and item["id"] == job and item["status"] == "awaiting_upload"
@@ -147,6 +162,8 @@ def upload_reserved(page, args, state, actor, label):
     finally:
         page.remove_listener("response", response)
         page.unroute(start_route, hold_start)
+        if interrupt:
+            page.unroute(portal.STORAGE + "/**", interrupt_second_block)
 
 
 def observe_terminal(page):
@@ -187,7 +204,11 @@ def open_prepared_job(page, args, actor, label):
         page.wait_for_timeout(1000)
     portal.require(item["id"] == job, "progressive_prepared_job_identity")
     loaded = {**timestamps, "fixture_activation_seen_epoch": time()}
-    project.click()
+    refresh = page.locator("#refresh-job")
+    if refresh.is_visible():
+        refresh.click()
+    else:
+        project.click()
     return job, loaded
 
 
@@ -299,7 +320,7 @@ def validate_fixture(state, source):
                    "progressive_exact_fixed_fixture")
 
 
-def prepare_batch(browser, args, admin, report):
+def prepare_owners(browser, args, admin, report):
     report["step"] = "progressive_create_synthetic_owners"
     source = fixture(args.video)
     state = {"schema": CHECKPOINT, "baseline_commit": args.commit, "fixture_sha256": source["sha256"],
@@ -314,23 +335,30 @@ def prepare_batch(browser, args, admin, report):
             actor["owner_id"] = portal.create_account(admin_page, actor["account"])["id"]
             save_state(args.state, state)
         portal.logout(admin_page)
+    return state, source
+
+
+def prepare_batch(browser, args, admin, report):
+    state, source = prepare_owners(browser, args, admin, report)
     prepare_upload(browser, args, state, source, report, "batch")
 
 
-def prepare_upload(browser, args, state, source, report, label):
+def prepare_upload(browser, args, state, source, report, label, *, interrupt=False):
     report["step"] = f"progressive_reserve_{label}_without_activation"
     validate_fixture(state, source)
     portal.require(all(actor["owner_id"] for actor in state["actors"]), "progressive_three_checkpointed_owners")
     actor = state["actors"][0]
     with portal.browser_page(browser, storage=True) as page:
         owned(page, actor, args.commit)
-        job, timestamps = upload_reserved(page, args, state, actor, label)
+        job, timestamps = upload_reserved(page, args, state, actor, label, interrupt=interrupt)
         portal.logout(page)
     report.update(fixture=source, upload_timing=timestamps,
                   subject={"owner_id": actor["owner_id"], "job_id": job, "source_sha256": source["sha256"],
                            "source_md5": source["storage_md5"], "source_bytes": source["bytes"]},
                   synthetic_owners=[item["owner_id"] for item in state["actors"]], synthetic_projects=[job])
     portal.check(report, "progressive_exact_source_uploaded_without_automatic_activation")
+    if interrupt:
+        portal.check(report, "ux02_multiblock_transfer_resumed_same_storage_session")
 
 
 def prepare(browser, args, admin, report):
@@ -394,7 +422,7 @@ def verify_zip(download, target, first, source, *, partial):
     return {**snapshot, "source_generation": generation, "transcript_sha256": transcript}
 
 
-def observe_progressive(page, args, actor, source, report):
+def observe_progressive(page, args, actor, source, report, *, ux02=False):
     report["step"] = "progressive_observe_prepared_candidate"
     job, timestamps = open_prepared_job(page, args, actor, "progressive")
     observations = report["observed"] = {"job_id": job, "upload_and_activation": timestamps}
@@ -435,6 +463,8 @@ def observe_progressive(page, args, actor, source, report):
                    and card.locator("video").evaluate("video => video === window.progressiveFirstPlayer && !video.paused")
                    and selection.is_checked(), "progressive_preserved_player_editor_and_zip_selection")
     portal.check(report, "progressive_poll_preserves_player_editor_and_zip")
+    if ux02:
+        verify_multiple_selection(page, args, job, first, report)
 
     report["step"] = "progressive_verify_fixed_zip_members"
     second_zip = request_zip(page)
@@ -465,13 +495,128 @@ def observe_progressive(page, args, actor, source, report):
     owned(page, actor, args.commit)
     portal.open_saved_job(page, job)
     page.set_viewport_size({"width": 390, "height": 844})
-    card.get_by_role("button", name="Corregir texto", exact=True).click()
+    card.get_by_role("button", name="Editar subtítulos" if ux02 else "Corregir texto", exact=True).click()
+    if ux02:
+        text = page.locator("#clip-caption-cues textarea").first
     text.wait_for()
     portal.require(text.input_value() == EDIT, "progressive_saved_correction_after_relogin")
     page.screenshot(path=directory / "progressive-editor-narrow.png")
     portal.check(report, "progressive_first_available_play_download_and_saved_edit")
     portal.check(report, "progressive_zip_exact_before_and_after_later_publications")
     return observed_case(terminal_job, first, timestamps, ended)
+
+
+def verify_multiple_selection(page, args, job, first, report):
+    cards = page.locator('#clip-list [data-clip-status="available"]')
+    file = cards.nth(1).get_attribute("data-clip-file")
+    if file == first["file"]:
+        file = cards.first.get_attribute("data-clip-file")
+    portal.require(CLIP.fullmatch(file) and file != first["file"], "ux02_distinct_clip_selected")
+    second = page.locator(f'#clip-list [data-clip-file="{file}"]').get_by_role(
+        "checkbox", name=re.compile(r"^Incluir Clip [0-9]+ en ZIP$"))
+    second.check()
+    target = args.report.parent / "ux02-selected.zip"
+    store_download(request_zip(page), target)
+    expected = {}
+    for name in [first["file"], file]:
+        card = page.locator(f'#clip-list [data-clip-file="{name}"]')
+        for extension, label in [("mp4", "en MP4"), ("srt", "Descargar SRT"), ("vtt", "Descargar WebVTT")]:
+            with page.expect_download() as download:
+                card.get_by_role("link", name=re.compile(re.escape(label))).click()
+            filename = name.replace(".mp4", "." + extension)
+            expected[filename] = store_download(download.value, args.report.parent / ("ux02-" + filename))
+    with ZipFile(target) as archive:
+        portal.require(sorted(archive.namelist()) == sorted([*expected, "manifest.json"]), "ux02_exact_zip_members")
+        manifest = json.loads(archive.read("manifest.json"))
+        for item in manifest["clips"]:
+            caption = portal.read_caption(page, job, item["clip"])
+            portal.require(item["caption_revision"] == caption["revision"] and item["output_id"] == caption["output"]["id"],
+                           "ux02_exact_zip_version")
+        for filename, digest in expected.items():
+            with archive.open(filename) as stream:
+                portal.require(hashlib.file_digest(stream, "sha256").hexdigest() == digest, "ux02_exact_zip_bytes")
+    second.uncheck()
+    report["selected_exports"] = expected
+    portal.check(report, "ux02_multi_clip_zip_matches_individual_downloads")
+
+
+def ux02_prepare(browser, args, admin, report):
+    state, source = prepare_owners(browser, args, admin, report)
+    prepare_upload(browser, args, state, source, report, "progressive", interrupt=True)
+
+
+def ux02_acceptance(browser, args, admin, report):
+    state = load_state(args.state)
+    actor, outsider, _ = state["actors"]
+    source = fixture(args.video)
+    validate_fixture(state, source)
+    with portal.browser_page(browser) as page:
+        owned(page, actor, args.commit)
+        page.get_by_role("heading", name="Proyectos", exact=True).wait_for()
+        page.screenshot(path=args.report.parent / "ux02-library-desktop.png")
+        report["case"] = observe_progressive(page, args, actor, source, report, ux02=True)
+        job = actor["projects"]["progressive"]
+        replay_path = f"/beta/uploads/{job}/start"
+        for _ in range(2):
+            replay = portal.browser_post(page, replay_path, {})
+            portal.require(replay["status"] == 202 and replay["id"] == job, "ux02_finalization_keeps_project")
+        page.get_by_role("link", name="Volver a Proyectos", exact=True).press("Enter")
+        project = page.locator(f'#project-list a[href="/?job={job}"]')
+        portal.require(project.count() == 1 and project.evaluate("link => link === document.activeElement"),
+                       "ux02_library_focus_restored")
+        page.go_back()
+        page.locator("#clip-list video").first.wait_for()
+        page.go_forward()
+        project.wait_for()
+        page.reload()
+        project.wait_for()
+        portal.check(report, "ux02_owned_library_link_history_reload_and_confirm_replay")
+        portal.logout(page)
+        owned(page, outsider, args.commit)
+        page.locator('#projects-status[data-state="empty"]').wait_for()
+        page.screenshot(path=args.report.parent / "ux02-library-390.png")
+        portal.require(project.count() == 0, "ux02_outsider_library_separation")
+        page.goto(portal.PUBLIC + "/?job=" + job)
+        page.get_by_text("Trabajo no disponible.", exact=True).wait_for()
+        first = report["case"]["first"]["file"]
+        for suffix in ("", f"/clips/{first}", f"/clips/{first}/subtitles/srt", f"/clips/{first}/subtitles/vtt"):
+            portal.require(portal.browser_get(page, f"/jobs/{job}" + suffix)["status"] in {404, 403},
+                           "ux02_outsider_project_and_artifacts_rejected")
+        portal.logout(page)
+    portal.check(report, "ux02_other_account_has_no_private_project_or_artifacts")
+    report.update(fixture=source, openai_provider_calls=0)
+
+
+def ux02_delete(browser, args, admin, report):
+    state = load_state(args.state)
+    actor = state["actors"][1]
+    with portal.browser_page(browser, storage=True) as page:
+        owned(page, actor, args.commit)
+        job, _ = upload_reserved(page, args, state, actor, "delete")
+        page.reload()
+        project = page.locator(f'#project-list a[href="/?job={job}"]')
+        project.press("Enter")
+        start = page.locator("#start-existing")
+        path = f"/beta/uploads/{job}/start"
+        portal.click_response(page, start, path, "POST", 202)
+        report["phase_before_deletion"] = deletion.wait_active(page, job)
+        remove = page.locator("#delete-project")
+        remove.press("Enter")
+        dialog = page.locator("#project-delete-dialog")
+        dialog.wait_for()
+        page.keyboard.press("Escape")
+        portal.require(remove.evaluate("button => button === document.activeElement"), "ux02_dialog_focus")
+        remove.press("Enter")
+        portal.click_response(page, page.locator("#project-delete-confirm"), f"/jobs/{job}/deletion", "POST", 202)
+        page.get_by_text("Proyecto eliminado de tu cuenta", exact=True).wait_for()
+        portal.require(page.url == portal.PUBLIC + "/" and project.count() == 0, "ux02_delete_withdraws_view_and_url")
+        page.reload()
+        page.locator('#projects-status[data-state="empty"]').wait_for()
+        deletion.check_removed(page, job, artifacts=("/clips/clip_01.mp4",))
+        actor["retired"].append(job)
+        save_state(args.state, state)
+        portal.logout(page)
+    portal.check(report, "ux02_active_work_logically_deleted_and_stays_absent")
 
 
 def compare_batch(baseline_receipt, case, report):

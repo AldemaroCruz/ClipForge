@@ -157,6 +157,15 @@ La corrida `46280980327` dejó activo `fa34d28db9f12ebd789dedf22e6f3159d536747d`
 
 La medición aceptada usó el mismo original, transcripción, rangos y estilo, con cero ejecuciones activas al iniciar cada modalidad. Desde que el worker tomó la tarea, el primer clip pudo reproducirse a los 13,525 s con publicación progresiva y a los 39,098 s por lote. El navegador vio el resultado final a los 36,894 s y 38,607 s respectivamente. Se comprobó reproducción, descarga, edición guardada y selección ZIP mientras había clips pendientes. Tres cuentas normales procesaron en simultáneo con aislamiento. La eliminación durante la transcripción se reflejó en 0,161 s y siguió efectiva después de finalizar los otros trabajos. El reintento recuperó únicamente el clip fallido, reutilizó el plan y conservó los archivos de los otros dos clips. Se eliminaron lógicamente seis proyectos sintéticos y se desactivaron las tres cuentas QA. [Ejecución](https://github.com/AldemaroCruz/ClipForge/actions/runs/46280980327) · [Recibos y capturas](https://github.com/AldemaroCruz/ClipForge/actions/runs/46280980327/artifacts/15318793423)
 
+## Experiencia del creador
+
+| Incremento | Estado | Continuación |
+| --- | --- | --- |
+| UX00 y UX01 | Auditoría publicada y prototipo navegable | [Inventario y diseño](UX-00-01.md). |
+| UX02 | Proyectos, carga y detalle conectados. Preparación y aceptación INT mediante revisión protegida | [Matriz, evidencia y reversión](UX-02.md). |
+| UX03 | Pendiente | Conectar el editor rediseñado a borradores, guardado, exportación y revisión reales. |
+| UX04 | Pendiente | Integrar las herramientas avanzadas y rediseñar la selección y descarga ZIP en UX04.3. |
+
 ## Primer incremento recomendado
 
 **CF-001 a CF-005**, manteniendo una tarea principal en curso. CF-006 puede trabajarse como diseño y presupuesto, sin crear recursos. Después de validar CF-001/002/003/004, promover el hito v0.4.2 y comenzar el piloto privado.

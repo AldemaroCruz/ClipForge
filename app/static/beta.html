@@ -20,20 +20,40 @@
   <script src="/static/person-follow.js" defer></script>
   <script src="/static/beta.js" defer></script>
 </head>
-<body class="beta">
-  <header>
-    <div><a class="beta-brand" href="/">ClipForge</a><h1>Tus videos y clips</h1></div>
-    <nav class="actions" aria-label="Cuenta">
+<body class="beta ux-workspace">
+  <a class="ux-skip" href="#workspace-content">Saltar al contenido</a>
+  <header class="ux-header">
+    <a class="beta-brand" href="/" data-ux-page="projects">ClipForge</a>
+    <nav id="workspace-nav" class="ux-nav" aria-label="Principal" hidden>
+      <a href="/" data-ux-page="projects" aria-current="page">Proyectos</a>
+      <a href="/?view=styles" data-ux-page="styles">Estilos y logos</a>
       <a href="/account">Mi cuenta <span data-auth-user></span></a>
+      <a id="workspace-admin" href="/account#users-panel" hidden>Administración</a>
       <button type="button" class="secondary" data-auth-logout>Cerrar sesión</button>
     </nav>
   </header>
+  <p id="workspace-session" class="status" role="status">Comprobando tu sesión…</p>
   <p class="status beta-message" role="alert" data-auth-error></p>
   <main id="beta-workspace" hidden>
-    <div class="beta-layout">
-      <aside class="beta-stack" aria-label="Trabajos">
+    <div id="workspace-content" tabindex="-1">
+      <div id="workspace-notice" class="status beta-message" role="status"></div>
+      <div id="workspace-library">
+        <div class="ux-page-heading">
+          <h1 id="projects-title" tabindex="-1">Proyectos</h1>
+          <a class="ux-button" id="new-project-link" href="#new-job">Nuevo proyecto</a>
+        </div>
+        <div class="ux-library-grid">
+        <section class="panel ux-library" aria-labelledby="projects-heading">
+          <div class="beta-panel-heading">
+            <h2 id="projects-heading">Mis trabajos</h2>
+            <button id="refresh-projects" type="button" class="secondary">Actualizar</button>
+          </div>
+          <p id="projects-status" class="status beta-message" role="status"></p>
+          <ul id="project-list" class="beta-list"></ul>
+          <button id="more-projects" type="button" class="secondary" hidden>Ver más proyectos</button>
+        </section>
         <section id="new-job" class="panel">
-          <h2>Nuevo trabajo</h2>
+          <h2 id="upload-heading" tabindex="-1">Cargar video</h2>
           <p id="upload-limits" class="muted" role="status">Consultando los límites de carga…</p>
           <form id="upload-form" aria-describedby="upload-limits">
             <label for="upload-video">Video original</label>
@@ -41,19 +61,16 @@
             <label class="beta-check"><input type="checkbox" id="upload-burn-subtitles" checked>Incrustar subtítulos en los clips automáticos</label>
             <div class="actions"><button type="submit" id="upload-submit" disabled>Subir y procesar</button></div>
             <progress id="upload-progress" aria-label="Bytes de video guardados" hidden></progress>
+            <output id="upload-percent" for="upload-video" hidden></output>
             <p id="upload-status" class="status beta-message" role="status"></p>
           </form>
         </section>
-        <section class="panel" aria-labelledby="projects-heading">
-          <div class="beta-panel-heading">
-            <h2 id="projects-heading">Mis trabajos</h2>
-            <button id="refresh-projects" type="button" class="secondary">Actualizar</button>
-          </div>
-          <p id="projects-status" class="status beta-message" role="status"></p>
-          <ul id="project-list" class="beta-list"></ul>
-          <button id="more-projects" type="button" class="secondary" hidden>Ver más trabajos</button>
-        </section>
-        <details id="creator-logo-library" class="panel caption-styles">
+        </div>
+      </div>
+      <section id="workspace-styles" aria-labelledby="styles-title" hidden>
+        <div class="ux-page-heading"><h1 id="styles-title" tabindex="-1">Estilos y logos</h1></div>
+        <p class="muted">Podés usar y guardar estilos desde el editor de un clip.</p>
+        <details id="creator-logo-library" class="panel caption-styles" open>
           <summary>Mis logos</summary>
           <form id="creator-logo-form" aria-describedby="creator-logo-format">
             <label for="creator-logo-library-select">Logo guardado</label>
@@ -71,26 +88,36 @@
             <p id="creator-logo-status" class="status beta-message" role="status"></p>
           </form>
         </details>
-      </aside>
-      <section class="panel beta-detail" aria-labelledby="job-title">
-        <h2 id="job-title">Revisar clips</h2>
-        <p id="job-status" class="status" role="status">Abre un trabajo de tu lista para revisar sus resultados.</p>
+      </section>
+      <section id="workspace-detail" class="beta-detail" aria-labelledby="job-title" hidden>
+        <a class="ux-back" href="/" data-ux-page="projects">Volver a Proyectos</a>
+        <h1 id="job-title" tabindex="-1">Proyecto</h1>
+        <p id="job-status" class="status" role="status"></p>
         <p id="job-error" class="status beta-message" role="alert"></p>
+        <button id="refresh-job" type="button" class="secondary" hidden>Volver a consultar</button>
         <div class="actions" id="job-actions" hidden>
           <button id="start-existing" type="button" class="secondary" hidden>Procesar video guardado</button>
           <button id="retry-job" type="button" class="secondary" hidden>Reintentar procesamiento</button>
           <button id="delete-project" type="button" class="secondary beta-danger" hidden>Eliminar proyecto</button>
         </div>
-        <div id="clip-zip-actions" class="actions" hidden>
+        <nav id="project-sections" class="ux-tabs" aria-label="Dentro del proyecto" hidden>
+          <a href="#project-clips">Clips</a>
+          <a href="#transcript-editor" data-project-tool="transcript-details">Transcripción</a>
+          <a href="#mvp-editor" data-project-tool="mvp-editor-details">Original y recorte</a>
+          <a href="#editorial" data-project-tool="editorial-details">Búsqueda por tema y borradores</a>
+        </nav>
+        <section id="project-clips" aria-labelledby="heuristic-heading" hidden>
+        <div class="beta-panel-heading"><h2 id="heuristic-heading" tabindex="-1">Clips automáticos</h2></div>
+        <div id="clip-list" class="beta-clips"></div>
+        </section>
+        <div id="clip-zip-actions" class="panel actions" hidden>
           <button id="clip-zip-download" type="button" class="secondary" disabled>Descargar ZIP de clips seleccionados</button>
           <p id="clip-zip-scope" class="muted">El ZIP reúne los clips automáticos, recortes manuales y exportaciones de borradores que selecciones. Incluye los subtítulos disponibles y conserva el logo de las versiones que lo tienen. Podés incluir los textos guardados de cada clip.</p>
           <p id="clip-zip-status" class="status beta-message" role="status"></p>
         </div>
-        <h3 id="heuristic-heading" hidden>Clips automáticos por heurística</h3>
-        <div id="clip-list" class="beta-clips"></div>
         <section id="clip-caption-editor" class="beta-caption-editor" aria-labelledby="clip-caption-heading" hidden>
           <div class="beta-panel-heading">
-            <h3 id="clip-caption-heading">Editar subtítulos</h3>
+            <h3 id="clip-caption-heading" tabindex="-1">Editar subtítulos</h3>
             <button id="clip-caption-close" type="button" class="secondary">Cerrar editor</button>
           </div>
           <p id="clip-caption-range" class="muted"></p>
@@ -418,16 +445,6 @@
         </section>
       </section>
     </div>
-    <section class="panel" aria-labelledby="beta-guide-heading">
-      <h2 id="beta-guide-heading">Guía de la beta</h2>
-      <ol>
-        <li>Entra con la cuenta que te entregó el administrador y selecciona un MP4 con voz audible.</li>
-        <li>Elige «Subir y procesar». Puedes salir cuando el trabajo figure como pendiente o procesando y retomarlo en «Mis trabajos».</li>
-        <li>Usa «Corregir texto» para corregir subtítulos y volver a exportar un clip automático. En «Editar subtítulos» puedes ajustar tiempos y estilo.</li>
-        <li>Abre «Crear clip desde la transcripción», elegí un pasaje y escuchalo antes de crear el borrador. Ajustá los bordes y corregí los subtítulos desde el editor.</li>
-        <li>Abre «Buscar momentos por tema». Indicá el tema, revisá el texto por enviar y autorizá el análisis. Desde cada propuesta podés crear un borrador para ajustar el recorte y los subtítulos antes de exportar.</li>
-      </ol>
-    </section>
   </main>
   <template id="creator-logo-controls">
     <label class="beta-check"><input type="checkbox" data-logo-field="enabled">Incluir logo en el MP4</label>

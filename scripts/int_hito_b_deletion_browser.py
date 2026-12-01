@@ -60,7 +60,7 @@ def confirm_deletion(page, job):
             if (document.querySelector('#project-delete-dialog').open
                 || document.querySelector(`#project-list a[href='/?job=${id}']`)
                 || new URLSearchParams(location.search).has('job')
-                || document.querySelector('#job-status').textContent !== message) return;
+                || (document.querySelector('#workspace-notice') || document.querySelector('#job-status')).textContent !== message) return;
             performance.measure('project-deletion-removed', 'project-deletion-confirmed');
             observer.disconnect();
         });
@@ -213,7 +213,7 @@ def recheck_reservations(browser, args, accounts, report):
                            and following["status"] == 200 and following["body"]["total"] == 1
                            and following["body"]["projects"] == [], "deletion_recheck_initial_search")
             owner.goto(portal.PUBLIC + f"/?job={job}", wait_until="domcontentloaded")
-            owner.locator(f'#project-list a[href="/?job={job}"][aria-current=true]').wait_for()
+            owner.locator(f'#project-list a[href="/?job={job}"][aria-current=true]').wait_for(state="attached")
             original = portal.browser_get(owner, f"/jobs/{job}")
             portal.require(original["status"] == 200 and original["body"]["status"] == "awaiting_upload",
                            "deletion_recheck_project_not_reserved")

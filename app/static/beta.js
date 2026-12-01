@@ -47,14 +47,15 @@ function betaCommittedOffset(range, size) {
   return next;
 }
 
-async function betaUploadFile(url, file, onProgress) {
+async function betaUploadFile(url, file, onProgress, {signal, resume}) {
   const location = betaUploadLocation(url);
   const maximumRequests = Math.ceil(file.size / BETA_CHUNK_BYTES) + 8;
   let offset = 0;
-  let checkStatus = false;
+  let checkStatus = resume;
   let failures = 0;
   let stalled = 0;
   for (let attempt = 0; attempt < maximumRequests; attempt += 1) {
+    signal.throwIfAborted();
     const end = Math.min(offset + BETA_CHUNK_BYTES, file.size);
     const headers = { "Content-Range": checkStatus
       ? "bytes */" + file.size
@@ -71,13 +72,14 @@ async function betaUploadFile(url, file, onProgress) {
         credentials: "omit",
         referrerPolicy: "no-referrer",
         cache: "no-store",
-        signal: controller.signal,
+        signal: AbortSignal.any([signal, controller.signal]),
       });
     } catch (_) {
       // The upload URL is private. Do not display network diagnostics containing it.
     } finally {
       clearTimeout(timer);
     }
+    signal.throwIfAborted();
     if (response?.redirected) throw new Error("El almacenamiento cambió el destino de carga.");
     if (!response || response.status === 408 || response.status === 429 || response.status >= 500) {
       failures += 1;
@@ -96,7 +98,9 @@ async function betaUploadFile(url, file, onProgress) {
       return;
     }
     if (response.status !== 308) {
-      throw new Error("La carga se rechazó o venció. Vuelve a pulsar «Subir y procesar» para continuar.");
+      const error = new Error("El almacenamiento rechazó la carga. Volvé a intentar con el mismo archivo.");
+      error.expiredUpload = [401, 403, 404, 410].includes(response.status);
+      throw error;
     }
     const next = betaCommittedOffset(response.headers.get("Range"), file.size);
     if (!checkStatus && next <= offset) {
@@ -157,6 +161,10 @@ function betaFileSize(bytes) {
   const gib = 1024 ** 3;
   const unit = bytes >= gib ? gib : 1024 ** 2;
   return (bytes / unit).toLocaleString("es", { maximumFractionDigits: 2 }) + (unit === gib ? " GiB" : " MiB");
+}
+
+function betaDuration(seconds) {
+  return seconds >= 60 && seconds % 60 === 0 ? seconds / 60 + " min" : seconds + " s";
 }
 
 function betaLimitsAreValid(limits) {
@@ -237,13 +245,29 @@ async function initBeta() {
   const auth = window.ClipForgeAuth;
   const element = id => document.getElementById(id);
   const workspace = element("beta-workspace");
+  const sessionStatus = element("workspace-session");
+  let sessionError;
+  document.addEventListener("clipforge-session-unavailable", event => { sessionError = event.detail; }, {once: true});
   const user = await auth.ready;
-  if (!workspace || !user) return;
-  const json = (path, options) => betaJson(auth, path, options);
+  if (!user) {
+    sessionStatus.textContent = sessionError === 403 ? "Esta cuenta no tiene acceso a Proyectos." : "No se pudo comprobar la sesión.";
+    const retry = betaText("a", "Volver a comprobar");
+    retry.href = location.pathname + location.search;
+    sessionStatus.after(retry);
+    return;
+  }
+  const session = new AbortController();
+  const json = async (path, options = {}) => {
+    const signal = options.signal ? AbortSignal.any([session.signal, options.signal]) : session.signal;
+    const result = await betaJson(auth, path, {...options, signal});
+    signal.throwIfAborted();
+    return result;
+  };
   const uploadForm = element("upload-form");
   const uploadInput = element("upload-video");
   const uploadSubmit = element("upload-submit");
   const uploadProgress = element("upload-progress");
+  const uploadPercent = element("upload-percent");
   const uploadStatus = element("upload-status");
   const uploadBurnSubtitles = element("upload-burn-subtitles");
   const caption = suffix => element("clip-caption-" + suffix);
@@ -274,6 +298,8 @@ async function initBeta() {
   let captionView;
   let deleteTarget;
   let deleteBusy = false;
+  let libraryFocus;
+  let captionTrigger;
   const unavailableProjects = new Set();
   const projectEvents = typeof BroadcastChannel === "function" && BETA_JOB_ID.test(user.id)
     ? new BroadcastChannel("clipforge-beta-projects:" + user.id) : null;
@@ -289,34 +315,101 @@ async function initBeta() {
     canApplyAll: () => !captionView?.quick,
   });
 
-  function renderProjects() {
-    const list = element("project-list");
-    list.replaceChildren();
-    for (const project of projects) {
-      if (!BETA_JOB_ID.test(project.id)) continue;
-      const item = document.createElement("li");
-      item.dataset.projectId = project.id;
-      const link = betaText("a", project.title || "Video " + project.id.slice(0, 8));
-      link.href = "/?job=" + project.id;
-      if (selectedId === project.id) link.setAttribute("aria-current", "true");
-      link.addEventListener("click", event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        void openJob(project.id);
-      });
-      const status = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
-      item.append(link, betaText("p", status, "muted"));
-      list.append(item);
+  function setPage(page, focus = false) {
+    const panels = {projects: "workspace-library", project: "workspace-detail", styles: "workspace-styles"};
+    for (const [name, id] of Object.entries(panels)) element(id).hidden = name !== page;
+    for (const link of element("workspace-nav").querySelectorAll("[data-ux-page]")) {
+      if (link.dataset.uxPage === (page === "project" ? "projects" : page)) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    if (focus) {
+      const target = page === "project" ? element("job-title") : page === "styles" ? element("styles-title")
+        : [...element("project-list").querySelectorAll("a")].find(link => link.parentElement.dataset.projectId === libraryFocus)
+          || element("projects-title");
+      target.focus();
     }
   }
 
+  function canLeaveCaption() {
+    if (captionView?.busy && captionView.data) return false;
+    return !captionView?.dirty || window.confirm("Hay cambios sin guardar en los subtítulos. ¿Querés salir del editor?");
+  }
+
+  function canLeaveProject() {
+    return canLeaveCaption() && (!window.ClipForgeEditorial?.hasUnsavedChanges()
+      || window.confirm("Hay cambios sin guardar en el borrador. ¿Querés salir del proyecto?"));
+  }
+
+  function endSelection() {
+    clearTimeout(pollTimer);
+    jobRequest?.abort();
+    selectedId = undefined;
+    job = undefined;
+    element("project-list").querySelector("a[aria-current]")?.removeAttribute("aria-current");
+    renderJob();
+    captionTrigger = undefined;
+  }
+
+  function updateRoute(page, id, mode) {
+    const url = new URL(location.href);
+    url.searchParams.delete("job");
+    url.searchParams.delete("view");
+    url.hash = "";
+    if (page === "project") url.searchParams.set("job", id);
+    if (page === "styles") url.searchParams.set("view", "styles");
+    if (url.href !== location.href) history[mode + "State"](history.state, "", url);
+  }
+
+  function goWorkspace(page, {write = true, focus = true} = {}) {
+    if (selectedId) {
+      libraryFocus = selectedId;
+      endSelection();
+    }
+    if (write) updateRoute(page, null, "push");
+    setPage(page, focus);
+  }
+
+  function renderProjects() {
+    const list = element("project-list");
+    const current = new Map([...list.children].map(card => [card.dataset.projectId, card]));
+    const next = [];
+    for (const project of projects) {
+      if (!BETA_JOB_ID.test(project.id)) continue;
+      let item = current.get(project.id);
+      current.delete(project.id);
+      if (!item) {
+        item = document.createElement("li");
+        item.className = "ux-project-card";
+        item.dataset.projectId = project.id;
+        const link = betaText("a", "");
+        link.href = "/?job=" + project.id;
+        link.dataset.openProject = project.id;
+        item.append(link, betaText("p", "", "ux-project-state"));
+      }
+      const link = item.firstElementChild;
+      link.textContent = project.title || "Video " + project.id.slice(0, 8);
+      if (selectedId === project.id) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+      item.lastElementChild.textContent = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
+      next.push(item);
+    }
+    for (const item of current.values()) item.remove();
+    next.forEach((item, index) => {
+      if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
+    });
+  }
+
   async function loadProjects(append = false) {
-    if (append && projectsRequest) return;
+    if (session.signal.aborted || (append && projectsRequest)) return;
     projectsRequest?.abort();
     const request = new AbortController();
     projectsRequest = request;
     const status = element("projects-status");
     const more = element("more-projects");
+    const list = element("project-list");
+    list.setAttribute("aria-busy", "true");
+    status.textContent = append ? "Consultando más proyectos…" : "Consultando tus proyectos…";
+    status.dataset.state = "loading";
     more.disabled = true;
     try {
       const offset = append ? projectsOffset : 0;
@@ -327,13 +420,25 @@ async function initBeta() {
       projects = append ? [...projects, ...incoming] : incoming;
       projectsOffset = offset + data.projects.length;
       renderProjects();
+      if (job) renderJobTitle();
       more.hidden = data.has_more !== true;
-      status.textContent = projects.length ? "" : "Todavía no tienes trabajos. Sube un video para empezar.";
+      status.dataset.state = projects.length ? "ready" : "empty";
+      status.textContent = projects.length ? "" : "Todavía no tenés proyectos. Cargá un video para empezar.";
     } catch (error) {
-      if (!request.signal.aborted) status.textContent = error.message;
+      if (!request.signal.aborted && !session.signal.aborted) {
+        status.dataset.state = error.status === 403 ? "forbidden" : "error";
+        if (error.status === 403) {
+          projects = [];
+          renderProjects();
+          more.hidden = true;
+        }
+        status.textContent = error.status === 403 ? "Esta cuenta no tiene acceso a la biblioteca."
+          : "No se pudo consultar la biblioteca. Volvé a intentar con Actualizar.";
+      }
     } finally {
       if (projectsRequest === request) {
         projectsRequest = undefined;
+        list.removeAttribute("aria-busy");
         more.disabled = false;
       }
     }
@@ -499,6 +604,11 @@ async function initBeta() {
     }
   }
 
+  function renderJobTitle() {
+    const title = job && projects.find(project => project.id === selectedId)?.title;
+    element("job-title").textContent = title || job?.source_filename || "Proyecto";
+  }
+
   function renderJob() {
     const clips = betaAvailableClips(job);
     syncZipProject();
@@ -510,8 +620,7 @@ async function initBeta() {
     window.ClipForgeMvp?.selectJob(job, clips.length > 0);
     window.ClipForgeEditorial?.selectJob(job, clips.length > 0);
     window.ClipForgeTranscript?.selectJob(job);
-    const title = projects.find(project => project.id === selectedId)?.title;
-    element("job-title").textContent = title || job?.source_filename || "Revisar clips";
+    renderJobTitle();
     const startExisting = element("start-existing");
     startExisting.hidden = !["awaiting_upload", "queued"].includes(job?.status);
     startExisting.textContent = job?.status === "queued" ? "Intentar activar el trabajo" : "Procesar video guardado";
@@ -527,9 +636,15 @@ async function initBeta() {
       ? betaSafeMessage(job.pilot === true ? job.error : null, "El procesamiento falló.")
       : "";
     const progress = betaClipProgress(job);
-    element("heuristic-heading").hidden = !clips.length && !progress;
+    element("project-clips").hidden = !clips.length && !progress;
+    const sections = element("project-sections");
+    for (const link of sections.querySelectorAll("a")) {
+      link.hidden = element(link.hash.slice(1)).hidden;
+    }
+    sections.hidden = ![...sections.querySelectorAll("a")].some(link => !link.hidden);
+    element("refresh-job").hidden = !job;
     const status = element("job-status");
-    const message = progress || (!job ? "Consultando el trabajo…"
+    const message = progress || (!job ? "Consultando el proyecto…"
       : job.status === "awaiting_upload" ? "Carga pendiente. Si terminaste de transferir el video, puedes procesarlo desde aquí."
       : job.status === "completed" ? "Completado · " + clips.length + (clips.length === 1 ? " clip" : " clips")
       : job.status === "queued" && job.dispatch_status === "pending"
@@ -581,7 +696,7 @@ async function initBeta() {
         nextCards.push(card);
         continue;
       }
-      if (Array.isArray(planned)) card.append(betaText("p", "Clip disponible", "muted"));
+      if (Array.isArray(planned)) card.append(betaText("p", "Clip disponible", "ux-project-state"));
       const path = "/jobs/" + selectedId + "/clips/" + clip.file;
       const output = betaCaptionOutput(selectedId, clip.file, clip.captions);
       const filePath = output?.mp4 || path;
@@ -592,14 +707,17 @@ async function initBeta() {
       player.src = filePath + "?inline=true";
       player.setAttribute("aria-label", label);
       const actions = document.createElement("div");
-      actions.className = "actions";
+      actions.className = "actions ux-clip-actions";
       const initial = ["draft", "queued", "rendering", "failed"].includes(clip.captions?.status) && !output;
       const download = betaText("a", output?.logo ? "Descargar MP4 con logo" : initial ? "Descargar MP4 inicial" : "Descargar MP4");
       download.href = filePath;
       download.download = clip.file;
       const variant = clip.captions?.status === "draft" ? " inicial" : "";
       download.setAttribute("aria-label", "Descargar " + label + variant + " en MP4" + (output?.logo ? " con logo" : ""));
-      actions.append(download);
+      const edit = betaText("button", "Editar subtítulos");
+      edit.type = "button";
+      edit.addEventListener("click", () => openCaptions(clip.file, {trigger: edit}));
+      actions.append(edit, download);
       const mediaSelection = zipToken(clip);
       const publication = window.ClipForgePublication?.action(selectedId, mediaSelection, label);
       if (publication) actions.append(publication);
@@ -623,12 +741,8 @@ async function initBeta() {
       betaCaptionSidecars(actions, output, clip.file);
       const correct = betaText("button", "Corregir texto", "secondary");
       correct.type = "button";
-      correct.addEventListener("click", () => openCaptions(clip.file, {quick: true, time: player.currentTime}));
+      correct.addEventListener("click", () => openCaptions(clip.file, {quick: true, time: player.currentTime, trigger: correct}));
       actions.append(correct);
-      const edit = betaText("button", "Editar subtítulos", "secondary");
-      edit.type = "button";
-      edit.addEventListener("click", () => openCaptions(clip.file));
-      actions.append(edit);
       if (clip.captions?.retryable === true) {
         const retry = betaText("button", "Reintentar subtítulos", "secondary");
         retry.type = "button";
@@ -803,10 +917,16 @@ async function initBeta() {
     updateCaptionSample();
   }
 
-  async function openCaptions(file, {quick = false, time = 0} = {}) {
+  async function openCaptions(file, {quick = false, time = 0, trigger} = {}) {
     if (!availableClip(file) || !captionFields) return;
     if (captionView?.busy) return;
+    if (captionView?.file === file && captionView.quick === quick) {
+      caption("heading").focus();
+      return;
+    }
+    if (!canLeaveCaption()) return;
     closeCaptions();
+    captionTrigger = trigger;
     const view = {id: selectedId, file, quick, busy: true};
     captionView = view;
     const editor = caption("editor");
@@ -821,7 +941,7 @@ async function initBeta() {
     caption("save").textContent = quick ? "Guardar y exportar" : "Guardar y generar clip";
     caption("range").textContent = "";
     caption("status").textContent = "Cargando subtítulos del recorte.";
-    editor.scrollIntoView({block: "nearest"});
+    caption("heading").focus();
     try {
       const data = await json(captionPath(view.id, file));
       mountCaptions(view, data);
@@ -938,13 +1058,6 @@ async function initBeta() {
     }
   }
 
-  function updateJobQuery(id) {
-    const url = new URL(location.href);
-    if (id) url.searchParams.set("job", id);
-    else url.searchParams.delete("job");
-    history.replaceState(history.state, "", url);
-  }
-
   function forgetProject(id, message) {
     const changed = !unavailableProjects.has(id);
     unavailableProjects.add(id);
@@ -964,17 +1077,13 @@ async function initBeta() {
     }
     if (deleteDialog.open && deleteTarget === id) deleteDialog.close();
     const linked = new URLSearchParams(location.search).get("job") === id;
-    if (linked) updateJobQuery();
+    if (linked) updateRoute("projects", null, "replace");
     if (selectedId === id) {
-      clearTimeout(pollTimer);
-      jobRequest?.abort();
-      selectedId = undefined;
-      job = undefined;
-      renderJob();
+      libraryFocus = undefined;
+      endSelection();
+      setPage("projects", true);
     }
-    if (!selectedId && (linked || message === BETA_PROJECT_DELETED)) {
-      element("job-status").textContent = message;
-    }
+    if (!selectedId && (linked || message === BETA_PROJECT_DELETED)) element("workspace-notice").textContent = message;
     if (changed) {
       element("more-projects").hidden = true;
       renderProjects();
@@ -1008,25 +1117,34 @@ async function initBeta() {
     }
   }
 
-  async function openJob(id) {
-    if (!BETA_JOB_ID.test(id) || unavailableProjects.has(id)) return;
+  async function openJob(id, {write = false, focus = false} = {}) {
+    if (session.signal.aborted || !BETA_JOB_ID.test(id)) return;
+    if (unavailableProjects.has(id)) {
+      updateRoute("projects", null, "replace");
+      goWorkspace("projects", {write: false, focus});
+      element("workspace-notice").textContent = BETA_PROJECT_UNAVAILABLE;
+      return;
+    }
     clearTimeout(pollTimer);
     jobRequest?.abort();
     const request = new AbortController();
     jobRequest = request;
     const originalSelection = selectedId;
     selectedId = id;
+    if (write) updateRoute("project", id, "push");
     if (id !== originalSelection) {
       job = undefined;
-      updateJobQuery(id);
-      renderProjects();
+      element("project-list").querySelector("a[aria-current]")?.removeAttribute("aria-current");
+      element("project-list").querySelector('[data-open-project="' + id + '"]')?.setAttribute("aria-current", "true");
+      element("workspace-notice").textContent = "";
       renderJob();
     }
+    setPage("project", focus);
     let hasJob = Boolean(job);
     async function refresh() {
       try {
         const value = await json("/jobs/" + id, {signal: request.signal});
-        if (request.signal.aborted) return;
+        if (request.signal.aborted || session.signal.aborted) return;
         if (value.id !== id) throw new Error("No se pudo verificar el trabajo.");
         if (value.status === "deleted") {
           forgetProject(id, BETA_PROJECT_DELETED);
@@ -1051,7 +1169,7 @@ async function initBeta() {
           pollTimer = setTimeout(refresh, 3000);
         }
       } catch (error) {
-        if (request.signal.aborted) return;
+        if (request.signal.aborted || session.signal.aborted) return;
         if (error.status === 404) {
           forgetProject(id, BETA_PROJECT_UNAVAILABLE);
           return;
@@ -1059,9 +1177,11 @@ async function initBeta() {
         if (error.status === 403 || !hasJob) {
           job = undefined;
           renderJob();
-          element("job-status").textContent = BETA_PROJECT_UNAVAILABLE;
+          element("job-status").textContent = error.status === 403 ? "Acceso al proyecto rechazado."
+            : "No se pudo consultar el proyecto.";
         }
-        element("job-error").textContent = error.message;
+        element("job-error").textContent = error.status === 403 ? "Abrí un proyecto de tu propia biblioteca." : error.message;
+        element("refresh-job").hidden = error.status === 403;
         if (hasJob && (!error.status || error.status >= 500)) pollTimer = setTimeout(refresh, 7000);
       }
     }
@@ -1093,6 +1213,8 @@ async function initBeta() {
     pendingUpload = undefined;
     uploadBurnSubtitles.disabled = false;
     uploadProgress.hidden = true;
+    uploadPercent.hidden = true;
+    uploadSubmit.textContent = "Subir y procesar";
     uploadStatus.textContent = "";
     try {
       if (uploadInput.files.length) betaValidateFile(uploadInput.files[0], limits);
@@ -1109,6 +1231,7 @@ async function initBeta() {
     uploadBurnSubtitles.disabled = true;
     uploadSubmit.disabled = true;
     uploadProgress.hidden = true;
+    uploadPercent.hidden = true;
     uploadStatus.textContent = "";
     let attempt;
     try {
@@ -1118,49 +1241,117 @@ async function initBeta() {
         pendingUpload = {file, key: crypto.randomUUID(), burnSubtitles: uploadBurnSubtitles.checked};
       }
       attempt = pendingUpload;
-      const request = auth.payload({filename: file.name, bytes: file.size,
-        burn_subtitles: attempt.burnSubtitles});
-      request.headers["Idempotency-Key"] = attempt.key;
-      uploadStatus.textContent = "Solicitando una carga privada…";
-      const reservation = await json("/beta/uploads", request);
-      if (!BETA_JOB_ID.test(reservation.id) || (attempt.id && attempt.id !== reservation.id)) {
-        throw new Error("No se pudo verificar la reserva del trabajo.");
+      if (!attempt.transferred && !attempt.uploadUrl) {
+        const request = auth.payload({filename: file.name, bytes: file.size,
+          burn_subtitles: attempt.burnSubtitles});
+        request.headers["Idempotency-Key"] = attempt.key;
+        uploadStatus.textContent = "Solicitando una carga privada…";
+        const reservation = await json("/beta/uploads", request);
+        if (!BETA_JOB_ID.test(reservation.id) || (attempt.id && attempt.id !== reservation.id)) {
+          throw new Error("No se pudo verificar la reserva del proyecto.");
+        }
+        attempt.id = reservation.id;
+        attempt.uploadUrl = reservation.upload_url === null ? null : betaUploadLocation(reservation.upload_url);
+        attempt.transferred = attempt.uploadUrl === null;
+        attempt.started = false;
       }
-      attempt.id = reservation.id;
       if (unavailableProjects.has(attempt.id)) return;
-      if (reservation.upload_url !== null) {
-        uploadStatus.textContent = "Cargando el video. Mantén esta pestaña abierta hasta que termine.";
+      if (!attempt.transferred) {
+        const resume = attempt.started;
+        attempt.started = true;
+        uploadStatus.textContent = resume ? "Comprobando los bytes guardados para reanudar la carga…"
+          : "Cargando el video. Mantené esta pestaña abierta hasta que termine.";
         uploadProgress.value = 0;
         uploadProgress.max = file.size;
-        uploadProgress.hidden = false;
-        await betaUploadFile(reservation.upload_url, file, bytes => { uploadProgress.value = bytes; });
+        await betaUploadFile(attempt.uploadUrl, file, bytes => {
+          uploadProgress.value = bytes;
+          uploadProgress.hidden = false;
+          uploadPercent.hidden = false;
+          uploadPercent.textContent = Math.floor(bytes * 100 / file.size) + " % transferido";
+        }, {signal: session.signal, resume});
+        attempt.transferred = true;
+        attempt.uploadUrl = undefined;
       }
       if (unavailableProjects.has(attempt.id)) return;
       uploadProgress.hidden = true;
+      uploadPercent.hidden = true;
       uploadStatus.textContent = "Confirmando el video y solicitando el procesamiento…";
-      const result = await json("/beta/uploads/" + reservation.id + "/start", auth.payload({}));
-      if (result.id !== reservation.id) throw new Error("No se pudo confirmar el trabajo.");
+      const result = await json("/beta/uploads/" + attempt.id + "/start", auth.payload({}));
+      if (result.id !== attempt.id) throw new Error("No se pudo confirmar el proyecto.");
       if (unavailableProjects.has(attempt.id)) return;
-      uploadStatus.textContent = "Video guardado. Consulta el estado y los resultados en «Mis trabajos».";
+      uploadStatus.textContent = "Video guardado. El estado del procesamiento figura en el proyecto.";
       pendingUpload = undefined;
+      uploadSubmit.textContent = "Subir y procesar";
       uploadForm.reset();
-      await loadProjects();
-      await openJob(result.id);
+      void loadProjects();
+      if (!element("workspace-library").hidden) await openJob(result.id, {write: true, focus: true});
     } catch (error) {
-      if (!unavailableProjects.has(attempt?.id)) uploadStatus.textContent = error.message;
+      if (!session.signal.aborted && !unavailableProjects.has(attempt?.id)) {
+        if (error.expiredUpload && attempt) attempt.uploadUrl = undefined;
+        uploadStatus.textContent = error.message;
+        if (attempt?.id) uploadSubmit.textContent = "Reanudar carga";
+      }
     } finally {
       uploadBusy = false;
       uploadInput.disabled = false;
       uploadBurnSubtitles.disabled = Boolean(pendingUpload);
       uploadSubmit.disabled = false;
       uploadProgress.hidden = true;
+      uploadPercent.hidden = true;
     }
   });
 
-  element("refresh-projects").addEventListener("click", async () => {
-    await loadProjects();
-    if (selectedId) await openJob(selectedId);
+  document.addEventListener("click", event => {
+    const link = event.target.closest("[data-ux-page], [data-open-project]");
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (session.signal.aborted) return;
+    event.preventDefault();
+    const id = link.dataset.openProject;
+    if (id !== selectedId && !canLeaveProject()) return;
+    if (id) void openJob(id, {write: true, focus: true});
+    else {
+      element("workspace-notice").textContent = "";
+      goWorkspace(link.dataset.uxPage);
+    }
   });
+  function readRoute(focus = false) {
+    const route = new URLSearchParams(location.search);
+    const id = route.get("job");
+    if ((id ?? undefined) !== selectedId && !canLeaveProject()) {
+      updateRoute("project", selectedId, "push");
+      return;
+    }
+    if (BETA_JOB_ID.test(id)) void openJob(id, {focus});
+    else {
+      goWorkspace(route.get("view") === "styles" ? "styles" : "projects", {write: false, focus});
+      if (id !== null) {
+        updateRoute("projects", null, "replace");
+        element("workspace-notice").textContent = BETA_PROJECT_UNAVAILABLE;
+      }
+    }
+  }
+  window.addEventListener("popstate", () => readRoute(true));
+  window.addEventListener("beforeunload", event => {
+    if (session.signal.aborted || !(captionView?.dirty || window.ClipForgeEditorial?.hasUnsavedChanges())) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  element("new-project-link").addEventListener("click", event => {
+    event.preventDefault();
+    element("upload-heading").focus();
+  });
+  element("project-sections").addEventListener("click", event => {
+    const link = event.target.closest("a");
+    if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const details = element(link.dataset.projectTool);
+    if (details) {
+      details.open = true;
+      details.querySelector("summary").focus();
+    } else element("heuristic-heading").focus();
+  });
+  element("refresh-projects").addEventListener("click", () => loadProjects());
+  element("refresh-job").addEventListener("click", () => { if (selectedId) void openJob(selectedId); });
   element("more-projects").addEventListener("click", () => loadProjects(true));
   zipButton.addEventListener("click", downloadZip);
   element("start-existing").addEventListener("click", event => startOrRetry(event.currentTarget, id => "/beta/uploads/" + id + "/start"));
@@ -1177,7 +1368,11 @@ async function initBeta() {
   deleteDialog.addEventListener("cancel", event => {
     if (deleteBusy) event.preventDefault();
   });
-  deleteDialog.addEventListener("close", () => { deleteTarget = undefined; });
+  deleteDialog.addEventListener("close", () => {
+    if (deleteDialog.open) return;
+    if (deleteTarget && selectedId === deleteTarget) element("delete-project").focus();
+    deleteTarget = undefined;
+  });
   projectEvents?.addEventListener("message", event => {
     const {type, id} = event.data ?? {};
     if (type === "deleted" && typeof id === "string" && BETA_JOB_ID.test(id)) {
@@ -1185,15 +1380,30 @@ async function initBeta() {
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
+    if (document.hidden || session.signal.aborted) return;
     if (selectedId) void openJob(selectedId);
     if (!projectEvents) void loadProjects();
   });
-  window.addEventListener("pageshow", event => {
-    if (!event.persisted) return;
-    if (selectedId) void openJob(selectedId);
-    void loadProjects();
+  document.addEventListener("clipforge-session-ended", () => {
+    session.abort();
+    workspace.hidden = true;
+    element("workspace-nav").hidden = true;
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    projectEvents?.close();
+    projects = [];
+    renderProjects();
+    endSelection();
+    pendingUpload = undefined;
+    uploadForm.reset();
+    sessionStatus.hidden = false;
+    sessionStatus.textContent = "Comprobando acceso…";
   });
+  window.addEventListener("pagehide", () => {
+    workspace.hidden = true;
+    element("workspace-nav").hidden = true;
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   caption("form").addEventListener("submit", event => {
     event.preventDefault();
     void saveCaptions();
@@ -1224,21 +1434,27 @@ async function initBeta() {
       caption("status").textContent = "Ajusta el fin del último subtítulo para añadir otro.";
     }
   });
-  caption("close").addEventListener("click", closeCaptions);
-  workspace.hidden = false;
-  const current = new URLSearchParams(location.search).get("job");
-  void loadProjects().then(() => {
-    if (BETA_JOB_ID.test(current) && !selectedId) void openJob(current);
+  caption("close").addEventListener("click", () => {
+    if (!canLeaveCaption()) return;
+    closeCaptions();
+    if (captionTrigger?.isConnected) captionTrigger.focus();
+    else element("heuristic-heading").focus();
+    captionTrigger = undefined;
   });
+  sessionStatus.hidden = true;
+  element("workspace-nav").hidden = false;
+  element("workspace-admin").hidden = user.is_admin !== true;
+  workspace.hidden = false;
+  readRoute();
+  void loadProjects();
   try {
     limits = await json("/beta/limits");
     if (!betaLimitsAreValid(limits)) throw new Error("No se pudieron confirmar los límites de carga.");
     window.ClipForgePersonFollow?.configure(limits.person_follow_enabled);
     element("upload-limits").textContent = limits.formats.join(", ") + " con voz · hasta "
-      + betaFileSize(limits.max_bytes) + " · entre " + limits.min_duration_seconds + " y "
-      + limits.max_duration_seconds + " s · lado máximo " + limits.max_dimension + " px. "
-      + limits.active_jobs_per_user + " trabajo activo por cuenta; el piloto procesa "
-      + limits.worker_concurrency + " a la vez.";
+      + betaFileSize(limits.max_bytes) + " · entre " + betaDuration(limits.min_duration_seconds) + " y "
+      + betaDuration(limits.max_duration_seconds) + " · lado máximo " + limits.max_dimension + " px. "
+      + limits.active_jobs_per_user + (limits.active_jobs_per_user === 1 ? " proyecto activo por cuenta." : " proyectos activos por cuenta.");
     uploadInput.disabled = false;
     uploadSubmit.disabled = false;
   } catch (error) {

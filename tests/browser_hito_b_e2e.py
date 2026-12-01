@@ -101,12 +101,15 @@ class BrowserHitoBTest(unittest.TestCase):
         path = parsed.path
         assets = {"beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
-                  "beta.css": "text/css", "account.css": "text/css", "transcript.js": "text/javascript",
+                  "beta.css": "text/css", "account.css": "text/css", "account.js": "text/javascript", "transcript.js": "text/javascript",
                   "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript",
                   "audio-review.js": "text/javascript", "person-follow.js": "text/javascript"}
         if path == "/":
             route.fulfill(status=200, content_type="text/html", headers={"Content-Security-Policy": CSP},
                           body=(STATIC / "beta.html").read_bytes())
+            return
+        if path == "/login":
+            route.fulfill(status=200, content_type="text/html", body=(STATIC / "login.html").read_bytes())
             return
         asset = path.removeprefix("/static/")
         if path.startswith("/static/") and asset in assets:
@@ -201,6 +204,11 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state["puts"].append((request.method, fields.get("content-range"),
                                   bool({"cookie", "x-csrf-token", "authorization", "referer"}.intersection(fields))))
         index = len(self.state["puts"])
+        if self.state.get("manual_resume"):
+            if index in {1, 5}:
+                headers["Range"] = "bytes=0-" + str(CHUNK - 1)
+            route.fulfill(status={1: 308, 2: 503, 3: 503, 4: 503, 5: 308, 6: 200}.get(index, 500), headers=headers)
+            return
         if self.state["hide_range"]:
             if index == 2:
                 headers["Range"] = "bytes=0-" + str(CHUNK - 1)
@@ -298,6 +306,8 @@ class BrowserHitoBTest(unittest.TestCase):
             self.state["status"] = "rendering"
             return {"id": JOB, "status": "queued"}, 202
         if path == "/projects":
+            if self.state.get("project_list_status"):
+                return {"detail": "Fixture de biblioteca."}, self.state["project_list_status"]
             state = self.state["status"]
             projects = []
             if state not in {None, "deleted"}:
@@ -322,6 +332,8 @@ class BrowserHitoBTest(unittest.TestCase):
         if self.state["status"] == "deleted" and (path == f"/jobs/{JOB}" or path.startswith(f"/jobs/{JOB}/")):
             return {}, 404
         if path == "/jobs/" + JOB:
+            if self.state.get("project_read_status"):
+                return {"detail": "Fixture de proyecto."}, self.state["project_read_status"]
             state = self.state["status"]
             clip = {"file": CLIP, "start": 0, "end": 22}
             if self.state["caption"]:
@@ -861,6 +873,24 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
+    def test_manual_upload_resume_keeps_the_reserved_storage_session(self):
+        self.state["manual_resume"] = True
+        self.page.goto(ORIGIN + "/")
+        self.until_text("#upload-limits", "16 MiB")
+        size = CHUNK + 10
+        self.page.locator("#upload-video").set_input_files(
+            {"name": "reanudar.mp4", "mimeType": "video/mp4", "buffer": bytes(size)})
+        self.page.locator("#upload-submit").click()
+        self.until_text("#upload-status", "se interrumpió")
+        self.page.get_by_role("button", name="Reanudar carga").click()
+        self.until_text("#job-status", "Pendiente")
+        self.assertEqual(1, len(self.state["reservations"]))
+        self.assertEqual(1, len(self.state["starts"]))
+        self.assertEqual([f"bytes */{size}", f"bytes {CHUNK}-{size - 1}/{size}"],
+                         [item[1] for item in self.state["puts"][-2:]])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
     def test_storage_resume_without_range_header(self):
         self.state["hide_range"] = True
         self.page.goto(ORIGIN + "/")
@@ -976,7 +1006,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual((f"/jobs/{JOB}/clips.zip", expected), (parsed.path, parse_qs(parsed.query)))
         self.assertEqual([expected | {"inspect": ["1"]}, expected | {"inspect": ["1"]}], self.state["zip_requests"])
         self.state["caption"]["revision"] = 4
-        self.page.locator("#refresh-projects").click()
+        self.page.locator("#refresh-job").click()
         self.until_text("#clip-zip-status", "Un clip cambió de versión")
         expect(button).to_be_disabled()
         expect(self.page.get_by_role("checkbox", name="Incluir Clip 2 en ZIP", exact=True)).not_to_be_checked()
@@ -1050,6 +1080,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.until_text("#clip-zip-status", "Descarga iniciada para 2 clips.")
         self.assertEqual({"inspect": ["1"], "selection": [automatic, editorial]}, self.state["zip_requests"][-1])
 
+        self.page.get_by_role("link", name="Volver a Proyectos").click()
         self.page.get_by_role("link", name="Otro video").click()
         expect(self.page.locator("#clip-zip-actions")).to_be_hidden()
         self.assertEqual([], self.errors)
@@ -2150,14 +2181,14 @@ class BrowserHitoBTest(unittest.TestCase):
             "revision": 1, "status": "completed", "output": {"id": "9" * 64, "mp4": base},
         })
         self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.page.get_by_role("link", name="Estilos y logos").click()
         library = self.page.locator("#creator-logo-library")
-        library.locator("summary").click()
         file = {"name": "logo.png", "mimeType": "image/png", "buffer": LOGO_PNG}
         library.get_by_label("Nombre del logo").fill("Marca del canal")
         library.get_by_label("Archivo PNG").set_input_files(file)
         library.get_by_role("button", name="Cargar logo").click()
         expect(library.get_by_role("status")).to_have_text("Logo guardado.")
-        library.locator("summary").click()
+        self.page.go_back()
 
         card = self.page.locator(f'[data-clip-file="{CLIP}"]')
         card.get_by_role("button", name="Editar subtítulos").click()
@@ -2204,19 +2235,22 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(self.page.locator("#clip-zip-scope")).to_contain_text("conserva el logo")
 
         self.page.set_viewport_size({"width": 390, "height": 844})
-        library.locator("summary").click()
+        self.page.get_by_role("link", name="Estilos y logos").click()
         library.get_by_label("Logo guardado").select_option(LOGO)
         library.get_by_label("Archivo PNG").set_input_files(file)
         self.page.once("dialog", lambda dialog: dialog.accept())
         library.get_by_role("button", name="Reemplazar seleccionado").click()
         expect(library.get_by_role("status")).to_contain_text("nueva revisión")
-        expect(image).to_have_attribute("src", f"/creator-logos/{LOGO}/1")
         self.page.once("dialog", lambda dialog: dialog.accept())
         library.get_by_role("button", name="Retirar seleccionado").click()
         expect(library.get_by_role("status")).to_contain_text("Los usos anteriores se conservan")
         self.assertEqual(settings, self.state["caption"]["logo"])
         self.assertIsNone(self.state["saved_style"]["logo"])
         self.assertEqual(2, self.state["saved_style"]["revision"])
+        self.page.go_back()
+        card.get_by_role("button", name="Editar subtítulos").click()
+        styles.locator("summary").click()
+        styles.get_by_label("Estilo guardado").select_option(STYLE)
         styles.get_by_role("button", name="Usar en trabajos nuevos").click()
         expect(styles.get_by_role("status")).to_have_text("Estilo predeterminado para trabajos nuevos.")
         expect(link).to_have_attribute("href", variant + ".mp4")
@@ -2578,9 +2612,14 @@ class BrowserHitoBTest(unittest.TestCase):
         self.until_text("#project-delete-scope", "la transcripción")
         self.page.locator("#project-delete-cancel").click()
         self.assertEqual([], self.state["deletions"])
+        expect(delete).to_be_focused()
 
         self.state["deletion_failed"] = True
-        delete.click()
+        delete.evaluate("""button => {
+            button.click();
+            document.querySelector('#project-delete-cancel').click();
+            button.click();
+        }""")
         self.page.locator("#project-delete-confirm").click()
         self.until_text("#project-delete-error", "No se pudo eliminar el proyecto.")
         self.assertTrue(dialog.is_visible())
@@ -2590,7 +2629,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state["deletion_failed"] = False
         self.page.locator("#project-delete-confirm").click()
         self.page.get_by_text("Proyecto eliminado de tu cuenta", exact=True).wait_for()
-        self.assertEqual("Proyecto eliminado de tu cuenta", self.page.locator("#job-status").inner_text())
+        self.assertEqual("Proyecto eliminado de tu cuenta", self.page.locator("#workspace-notice").inner_text())
         self.assertTrue(dialog.is_hidden())
         self.assertTrue(self.page.locator("#editorial").is_hidden())
         self.assertEqual(0, self.page.locator("#clip-list article").count())
@@ -2608,6 +2647,50 @@ class BrowserHitoBTest(unittest.TestCase):
         for job, status in ((JOB, 404), (OTHER_JOB, 200)):
             self.assertEqual(status, self.page.evaluate("async path => (await fetch(path)).status", f"/jobs/{job}"))
         self.assertEqual([f"/jobs/{JOB}/deletion"] * 2, self.state["deletions"])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_project_navigation_and_access_states_at_390(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.state["project_list_status"] = 503
+        self.page.goto(ORIGIN + "/")
+        expect(self.page.locator("#projects-status")).to_have_attribute("data-state", "error")
+        self.state["project_list_status"] = 403
+        self.page.locator("#refresh-projects").press("Enter")
+        expect(self.page.locator("#projects-status")).to_have_attribute("data-state", "forbidden")
+        self.state["project_list_status"] = None
+        self.page.locator("#refresh-projects").press("Enter")
+        expect(self.page.locator("#projects-status")).to_have_attribute("data-state", "empty")
+        self.page.get_by_role("link", name="Nuevo proyecto").press("Enter")
+        expect(self.page.locator("#upload-heading")).to_be_focused()
+        self.page.keyboard.press("Tab")
+        expect(self.page.locator("#upload-video")).to_be_focused()
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+
+        self.state["status"] = "completed"
+        self.page.locator("#refresh-projects").press("Enter")
+        card = self.page.get_by_role("link", name="Video de prueba")
+        card.press("Enter")
+        expect(self.page.locator("#job-title")).to_be_focused()
+        expect(self.page.locator("#job-title")).to_have_text("Video de prueba")
+        self.page.get_by_role("link", name="Volver a Proyectos").press("Enter")
+        expect(card).to_be_focused()
+        self.page.go_back()
+        expect(self.page.locator("#clip-list video")).to_be_visible()
+        self.page.go_forward()
+        expect(card).to_be_visible()
+
+        self.state["project_read_status"] = 403
+        card.press("Enter")
+        expect(self.page.locator("#job-status")).to_have_text("Acceso al proyecto rechazado.")
+        expect(self.page.locator("#job-title")).to_have_text("Proyecto")
+        expect(self.page.locator("#clip-list video")).to_have_count(0)
+        self.state["project_read_status"] = 401
+        self.page.get_by_role("link", name="Volver a Proyectos").press("Enter")
+        stale_card = self.page.get_by_role("link", name="Video de prueba")
+        stale_card.press("Enter")
+        self.page.wait_for_url(ORIGIN + "/login?expired=1")
+        expect(self.page.locator("#login-status")).to_have_text("Tu sesión venció. Volvé a iniciar sesión.")
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 

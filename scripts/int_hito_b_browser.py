@@ -1349,8 +1349,9 @@ def main():
     e04_worker_modes = {"e04-worker-cold", "e04-worker-reuse"}
     c05_formats_modes = {"c05-formats-prepare", "c05-formats", "c05-formats-cleanup", "c05-formats-recover-cleanup"}
     progressive_modes = {"progressive-prepare-batch", "progressive-baseline", "progressive-prepare",
-                         "progressive", "progressive-prepare-fault", "progressive-fault", "progressive-cleanup"}
-    progressive_state_modes = progressive_modes - {"progressive-prepare-batch"}
+                         "progressive", "progressive-prepare-fault", "progressive-fault", "progressive-cleanup",
+                         "ux02-prepare", "ux02", "ux02-delete"}
+    progressive_state_modes = progressive_modes - {"progressive-prepare-batch", "ux02-prepare"}
     progressive_video_modes = progressive_modes - {"progressive-cleanup"}
     f01_modes = {"f01", "f01-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
@@ -1498,7 +1499,9 @@ def main():
                     action = {"progressive-prepare-batch": progressive.prepare_batch,
                               "progressive-baseline": progressive.baseline, "progressive-prepare": progressive.prepare,
                               "progressive": progressive.acceptance, "progressive-prepare-fault": progressive.prepare_fault,
-                              "progressive-fault": progressive.fault, "progressive-cleanup": progressive.cleanup}[args.mode]
+                              "progressive-fault": progressive.fault, "progressive-cleanup": progressive.cleanup,
+                              "ux02-prepare": progressive.ux02_prepare, "ux02": progressive.ux02_acceptance,
+                              "ux02-delete": progressive.ux02_delete}[args.mode]
                     action(browser, args, admin, report)
                 elif args.mode == "c05-formats-recover-cleanup":
                     from scripts.int_hito_c05_cleanup import recover

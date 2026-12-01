@@ -9,6 +9,9 @@ function submitAccount(form, statusId, action) {
   });
 }
 if (accountElement("login-form")) {
+  if (new URLSearchParams(location.search).get("expired") === "1") {
+    accountElement("login-status").textContent = "Tu sesión venció. Volvé a iniciar sesión.";
+  }
   submitAccount(accountElement("login-form"), "login-status", async () => {
     try {await auth.login(accountElement("username").value,accountElement("password").value);location.replace("/");}
     finally {accountElement("password").value="";}

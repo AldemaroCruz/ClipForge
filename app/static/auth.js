@@ -3,10 +3,18 @@ window.ClipForgeAuth = (() => {
   let user = null, token = null;
   const isLogin = ["/login", "/recover"].includes(location.pathname);
   const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
+  const changes = typeof BroadcastChannel === "function" ? new BroadcastChannel("clipforge-auth") : null;
   function clearLocal() {
     try { localStorage.removeItem("clipforge-last-job"); if (user) localStorage.removeItem(`clipforge-last-job:${user.id}`); } catch (_) {}
     user = null; token = null;
+    document.dispatchEvent(new Event("clipforge-session-ended"));
   }
+  changes?.addEventListener("message", event => {
+    if (isLogin || !["login", "logout"].includes(event.data)) return;
+    clearLocal();
+    if (event.data === "logout") location.replace("/login");
+    else location.reload();
+  });
   async function raw(url, options = {}) {
     const headers = new Headers(options.headers || {});
     if (!safeMethods.has((options.method || "GET").toUpperCase()) && token) headers.set("X-CSRF-Token", token);
@@ -29,6 +37,7 @@ window.ClipForgeAuth = (() => {
     token = (await json("/auth/csrf")).csrf_token;
     const result = await json("/auth/login", payload({username,password}));
     user = result.user; token = result.csrf_token;
+    changes?.postMessage("login");
     return user;
   }
   async function recover(code, newPassword) {
@@ -42,18 +51,27 @@ window.ClipForgeAuth = (() => {
     return user;
   }).catch(error => {
     if (error.status === 401) location.replace("/login");
+    document.dispatchEvent(new CustomEvent("clipforge-session-unavailable", {detail: error.status}));
     document.querySelectorAll("[data-auth-error]").forEach(n => n.textContent = error.message);
     return null;
   });
   async function authenticatedFetch(url, options = {}) {
-    if (!await ready) throw new Error("No se pudo confirmar tu sesión. Vuelve a iniciar sesión.");
+    await ready;
+    const owner = user;
+    if (!owner || options.signal?.aborted) throw new DOMException("La sesión cambió.", "AbortError");
     const response = await raw(url, options);
-    if (response.status === 401) {clearLocal();location.replace("/login");}
+    if (owner !== user) throw new DOMException("La sesión cambió.", "AbortError");
+    if (response.status === 401) {
+      clearLocal();
+      location.replace("/login?expired=1");
+      throw new DOMException("La sesión venció.", "AbortError");
+    }
     return response;
   }
   async function logout() {
     if (!await ready) return;
     await json("/auth/logout", payload({}));
+    changes?.postMessage("logout");
     clearLocal(); location.replace("/login");
   }
   document.addEventListener("DOMContentLoaded", () => {

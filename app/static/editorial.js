@@ -1940,6 +1940,7 @@
   });
 
   window.ClipForgeEditorial = {selectJob, createManualDraft, createTranscriptDraft, openTranslationDraft,
+    hasUnsavedChanges: () => Boolean(view?.draft && !el("draft-form").hidden && !formMatches(view.draft)),
     focusSource, formatButton, formatLabel, openFormat, cropRectangle,
     framingProfile: format => Object.hasOwn(profiles, format) ? profiles[format] : null};
   window.ClipForgeCaptionFields = {cueInput, cueRow, readCues, addCue, replaceCueRows, trackCaptionCue,
