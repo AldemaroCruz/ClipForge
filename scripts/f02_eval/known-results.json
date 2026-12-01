@@ -1,0 +1,908 @@
+[
+  {
+    "development_grid": [
+      {
+        "natural_hits": 39,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0.2,
+          "minimum_advantage": 0.1,
+          "rival_floor": null
+        },
+        "wrong_person": 0
+      },
+      {
+        "natural_hits": 39,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0.2,
+          "minimum_advantage": 0.1,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 0
+      },
+      {
+        "natural_hits": 22,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0.2,
+          "minimum_advantage": 0.25,
+          "rival_floor": null
+        },
+        "wrong_person": 0
+      },
+      {
+        "natural_hits": 22,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0.2,
+          "minimum_advantage": 0.25,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 0
+      },
+      {
+        "natural_hits": 43,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": -0.15,
+          "minimum_advantage": 0.25,
+          "rival_floor": null
+        },
+        "wrong_person": 4
+      },
+      {
+        "natural_hits": 43,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": -0.15,
+          "minimum_advantage": 0.25,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 4
+      },
+      {
+        "natural_hits": 40,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0,
+          "minimum_advantage": 0.25,
+          "rival_floor": null
+        },
+        "wrong_person": 4
+      },
+      {
+        "natural_hits": 40,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0,
+          "minimum_advantage": 0.25,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 4
+      },
+      {
+        "natural_hits": 73,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0,
+          "minimum_advantage": 0.1,
+          "rival_floor": null
+        },
+        "wrong_person": 8
+      },
+      {
+        "natural_hits": 73,
+        "other_errors": 0,
+        "overlap_errors": 0,
+        "policy": {
+          "floor": 0,
+          "minimum_advantage": 0.1,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 8
+      },
+      {
+        "natural_hits": 77,
+        "other_errors": 0,
+        "overlap_errors": 3,
+        "policy": {
+          "floor": -0.15,
+          "minimum_advantage": 0.1,
+          "rival_floor": -0.25
+        },
+        "wrong_person": 12
+      },
+      {
+        "natural_hits": 77,
+        "other_errors": 0,
+        "overlap_errors": 7,
+        "policy": {
+          "floor": -0.15,
+          "minimum_advantage": 0.1,
+          "rival_floor": null
+        },
+        "wrong_person": 12
+      }
+    ]
+  },
+  {
+    "case": "natural-turns",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 83,
+        "labelled_single_frames": 262,
+        "labels": {
+          "a": {
+            "a": 49,
+            "insufficient": 130
+          },
+          "b": {
+            "b": 34,
+            "insufficient": 33,
+            "multiple": 16
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.2,
+            "expected": "b",
+            "onset": 8.68
+          },
+          {
+            "delay_seconds": 0.68,
+            "expected": "a",
+            "onset": 12.76
+          }
+        ],
+        "scope_fallback_frames": 295,
+        "scope_frames": 382,
+        "turn_spans": [
+          {
+            "counts": {
+              "insufficient": 30
+            },
+            "end": 4.76,
+            "expected": "a",
+            "missed_span": true,
+            "start": 3.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 4,
+              "insufficient": 56
+            },
+            "end": 8.0,
+            "expected": "a",
+            "missed_span": false,
+            "start": 5.6,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 34,
+              "insufficient": 33,
+              "multiple": 16
+            },
+            "end": 12.24,
+            "expected": "b",
+            "missed_span": false,
+            "start": 8.92,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 12,
+              "insufficient": 23
+            },
+            "end": 14.4,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.0,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 33,
+              "insufficient": 21
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 15.96,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 2,
+        "hits": 39,
+        "labelled_single_frames": 262,
+        "labels": {
+          "a": {
+            "a": 18,
+            "insufficient": 161
+          },
+          "b": {
+            "b": 21,
+            "insufficient": 62
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.2,
+            "expected": "b",
+            "onset": 8.68
+          },
+          {
+            "delay_seconds": 1.0,
+            "expected": "a",
+            "onset": 12.76
+          }
+        ],
+        "scope_fallback_frames": 342,
+        "scope_frames": 382,
+        "turn_spans": [
+          {
+            "counts": {
+              "insufficient": 30
+            },
+            "end": 4.76,
+            "expected": "a",
+            "missed_span": true,
+            "start": 3.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "insufficient": 60
+            },
+            "end": 8.0,
+            "expected": "a",
+            "missed_span": true,
+            "start": 5.6,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 21,
+              "insufficient": 62
+            },
+            "end": 12.24,
+            "expected": "b",
+            "missed_span": false,
+            "start": 8.92,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 7,
+              "insufficient": 28
+            },
+            "end": 14.4,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.0,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 11,
+              "insufficient": 43
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 15.96,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 154,
+        "labelled_single_frames": 262,
+        "labels": {
+          "a": {
+            "a": 103,
+            "insufficient": 76
+          },
+          "b": {
+            "b": 51,
+            "insufficient": 32
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.16,
+            "expected": "b",
+            "onset": 8.68
+          },
+          {
+            "delay_seconds": 0.52,
+            "expected": "a",
+            "onset": 12.76
+          }
+        ],
+        "scope_fallback_frames": 215,
+        "scope_frames": 382,
+        "turn_spans": [
+          {
+            "counts": {
+              "a": 4,
+              "insufficient": 26
+            },
+            "end": 4.76,
+            "expected": "a",
+            "missed_span": false,
+            "start": 3.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 41,
+              "insufficient": 19
+            },
+            "end": 8.0,
+            "expected": "a",
+            "missed_span": false,
+            "start": 5.6,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 51,
+              "insufficient": 32
+            },
+            "end": 12.24,
+            "expected": "b",
+            "missed_span": false,
+            "start": 8.92,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 18,
+              "insufficient": 17
+            },
+            "end": 14.4,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.0,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 40,
+              "insufficient": 14
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 15.96,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 10.09652496200033,
+      "contrast_extra_seconds": 45.965275746999396,
+      "contrast_inferences": 360,
+      "decode_detect_seconds": 3.5309845859992492
+    }
+  },
+  {
+    "case": "silence",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "silent": {
+            "silent": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "silent": {
+            "silent": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "silent": {
+            "silent": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.3848864499996125,
+      "contrast_extra_seconds": 3.5966584039997542,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 0.3829959590002545
+    }
+  },
+  {
+    "case": "mouth-with-other-audio",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 5,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "a": 5,
+            "insufficient": 38
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 43,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.3958226770009787,
+      "contrast_extra_seconds": 3.54809885099894,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 0.3732245569990482
+    }
+  },
+  {
+    "case": "offscreen-cut",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 0,
+        "labelled_single_frames": 50,
+        "labels": {
+          "a": {
+            "insufficient": 50
+          },
+          "offscreen": {
+            "offscreen": 50
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 166,
+        "scope_frames": 166,
+        "turn_spans": [
+          {
+            "counts": {
+              "insufficient": 50
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": true,
+            "start": 16.12,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 0,
+        "labelled_single_frames": 50,
+        "labels": {
+          "a": {
+            "insufficient": 50
+          },
+          "offscreen": {
+            "insufficient": 50
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 166,
+        "scope_frames": 166,
+        "turn_spans": [
+          {
+            "counts": {
+              "insufficient": 50
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": true,
+            "start": 16.12,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 24,
+        "labelled_single_frames": 50,
+        "labels": {
+          "a": {
+            "a": 24,
+            "insufficient": 26
+          },
+          "offscreen": {
+            "offscreen": 50
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 138,
+        "scope_frames": 166,
+        "turn_spans": [
+          {
+            "counts": {
+              "a": 24,
+              "insufficient": 26
+            },
+            "end": 18.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 16.12,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.43339272799858,
+      "contrast_extra_seconds": 3.8330689300000813,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 1.180473960001109
+    }
+  },
+  {
+    "case": "overlap",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "insufficient": 25,
+            "multiple": 14
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 15,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "a": 15,
+            "insufficient": 10,
+            "multiple": 14
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 36,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.3429838249994646,
+      "contrast_extra_seconds": 3.255105562000608,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 0.4544333550002193
+    }
+  },
+  {
+    "case": "overlap-second",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 12,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "multiple": {
+            "a": 12,
+            "insufficient": 27
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 36,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.3668668030004483,
+      "contrast_extra_seconds": 3.2025056359998416,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 0.37264582500029064
+    }
+  },
+  {
+    "case": "mouth-with-other-audio-second",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 39
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 1.358579974001259,
+      "contrast_extra_seconds": 3.1820738409987825,
+      "contrast_inferences": 60,
+      "decode_detect_seconds": 0.38164092999977584
+    }
+  },
+  {
+    "case": "lost-reference",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 0,
+        "hits": 0,
+        "labelled_single_frames": 0,
+        "labels": {
+          "offscreen": {
+            "insufficient": 43
+          }
+        },
+        "onset_delays": [],
+        "scope_fallback_frames": 54,
+        "scope_frames": 54,
+        "turn_spans": [],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 0.693906986998627,
+      "contrast_extra_seconds": 1.5922833969998464,
+      "contrast_inferences": 30,
+      "decode_detect_seconds": 0.34785744000146224
+    }
+  },
+  {
+    "cgroup_peak_bytes": 449048576,
+    "policy": {
+      "floor": 0.2,
+      "minimum_advantage": 0.1,
+      "rival_floor": null
+    },
+    "process_peak_rss_mib": 465.36328125,
+    "wall_seconds": 94.48453159000019
+  }
+]

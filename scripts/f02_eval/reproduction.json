@@ -1,0 +1,64 @@
+{
+  "prior_commit": "34ec26589acad8ab1c36b640f16bb3e6f0c7c6b6",
+  "media": {
+    "known_source": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm.360p.vp9.webm",
+      "sha256": "f766df2db11c6bee4c99e95cde99debfe1b0b3686f37359931a703bf675fe7ac",
+      "attribution": "Tears of Steel, Blender Foundation, CC BY 3.0; trimmed and re-encoded, controls transform or combine audio and images",
+      "reference": "https://commons.wikimedia.org/w/index.php?title=TimedText:Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm.en.srt&oldid=188560225",
+      "reproduce": "Map the source to /input/steel.webm, write new files into /media: sh /eval/build-known.sh"
+    },
+    "holdout_source": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/80/Interview_by_Rupika_Sharma_with_Abhinava_Srivastava_%28Partnerships_Working_Group_member%29.webm/Interview_by_Rupika_Sharma_with_Abhinava_Srivastava_%28Partnerships_Working_Group_member%29.webm.360p.vp9.webm",
+      "sha256": "e0e64aa2fdbedcffab6b7f29d2885c21881830a76ed5297f7f87ab8ab686cf4c",
+      "attribution": "Rupika Sharma, Wikimania 2019 interview, Creative Commons Attribution 3.0",
+      "reference": "https://commons.wikimedia.org/wiki/TimedText:Interview_by_Rupika_Sharma_with_Abhinava_Srivastava_(Partnerships_Working_Group_member).webm.en.srt",
+      "reproduce": "Map the source to /input/wikimania.webm: python -B /eval/normalize_interview.py /input/wikimania.webm /media/wikimania.mp4"
+    }
+  },
+  "models": {
+    "light_asd": {
+      "repository": "https://github.com/Junhua-Liao/Light-ASD",
+      "commit": "ed38c232de5efe0261dbd68627c0ade7cdfe14eb",
+      "checkpoint": "weight/pretrain_AVA_CVPR.model",
+      "checkpoint_url": "https://raw.githubusercontent.com/Junhua-Liao/Light-ASD/ed38c232de5efe0261dbd68627c0ade7cdfe14eb/weight/pretrain_AVA_CVPR.model",
+      "checkpoint_sha256": "d44bc3ea7baa8e0946fa3921311714a630ed8b90a1928fab0dbe30d918909317",
+      "export_sha256": "8c8ae9f353d07a760542640f0afabdb393c7ef6cabdb12d12874103ae5346c1a",
+      "opset": 17,
+      "reproduce": "Place the pinned repository in /inputs/upstream, mount a writable /output, then python -B /eval/convert.py.",
+      "code_license": "https://github.com/Junhua-Liao/Light-ASD/blob/ed38c232de5efe0261dbd68627c0ade7cdfe14eb/LICENSE",
+      "checkpoint_redistribution": "unconfirmed"
+    },
+    "yunet": {
+      "repository": "https://github.com/opencv/opencv_zoo",
+      "commit": "48b10fa505aeb51fbd127fc60a5c660040e823b7",
+      "model": "face_detection_yunet_2023mar.onnx",
+      "url": "https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "license": "https://github.com/opencv/opencv_zoo/blob/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/LICENSE"
+    }
+  },
+  "environment": {
+    "inference_image_id": "sha256:f28fe9302f55d92950ccb6c633a52fa66cfb0f7e1f57a2cf76c569e0476286db",
+    "platform": "linux/amd64",
+    "network": "none",
+    "cpus": 4,
+    "memory_bytes": 4294967296,
+    "inference": {
+      "av": "18.1.0",
+      "numpy": "2.5.4",
+      "onnxruntime": "1.31.1"
+    },
+    "conversion_extra": {
+      "torch": "2.10.0+cpu",
+      "onnx": "1.20.1"
+    },
+    "known_media_image_id": "sha256:f77e007bc94b1fb184f80886c7afb65ab98adfc01401e7609096b98850ca2372",
+    "known_media_ffmpeg_debian": "7:7.1.5-0+deb13u1",
+    "known_media_libx264": "core 164 r3108 31e19f9"
+  },
+  "raw_results_sha256": {
+    "known.jsonl": "cb066fa8eb42d7478c7ff9cb6b9e0a48ff585378f1d9c8410f63635ddfb04485",
+    "holdout.jsonl": "c67472e6f5b0cf17b4ca088275fe628d9b9078dce3a9b8e736ea481e475ad8ca"
+  }
+}

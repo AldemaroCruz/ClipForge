@@ -1,0 +1,125 @@
+{
+  "trivy-high-critical.json": {
+    "counts": [
+      450,
+      450
+    ],
+    "removed": [],
+    "added": [],
+    "same_image": false,
+    "severities_original": {
+      "HIGH": 440,
+      "CRITICAL": 10
+    },
+    "severities_successor": {
+      "HIGH": 440,
+      "CRITICAL": 10
+    }
+  },
+  "browser-trivy-high-critical.json": {
+    "counts": [
+      452,
+      452
+    ],
+    "removed": [],
+    "added": [],
+    "same_image": false,
+    "severities_original": {
+      "HIGH": 442,
+      "CRITICAL": 10
+    },
+    "severities_successor": {
+      "HIGH": 442,
+      "CRITICAL": 10
+    }
+  },
+  "trivy-postgres.json": {
+    "counts": [
+      155,
+      155
+    ],
+    "removed": [],
+    "added": [],
+    "same_image": true,
+    "severities_original": {
+      "HIGH": 153,
+      "CRITICAL": 2
+    },
+    "severities_successor": {
+      "HIGH": 153,
+      "CRITICAL": 2
+    }
+  },
+  "bandit": {
+    "same": true,
+    "rows": 156,
+    "severities": {
+      "LOW": 138,
+      "MEDIUM": 18
+    }
+  },
+  "tests": {
+    "counts": {
+      "errors": 1,
+      "expected_failures": 0,
+      "failures": 3,
+      "skipped": 0,
+      "tests_run": 2009,
+      "unexpected_successes": 0
+    },
+    "diagnostics_same": true,
+    "identities": [
+      [
+        "test_int_hito_a_bandit.HitoABanditPolicyTests.test_exact_historical_and_reviewed_multiset_passes_with_native_report_retained",
+        "scripts.int_hito_a_bandit.BanditPolicyError",
+        "error"
+      ],
+      [
+        "test_int_hito_a_bandit.HitoABanditPolicyTests.test_new_medium_and_high_findings_remain_blocking",
+        "builtins.AssertionError",
+        "subtest_failure"
+      ],
+      [
+        "test_int_hito_a_bandit.HitoABanditPolicyTests.test_new_medium_and_high_findings_remain_blocking",
+        "builtins.AssertionError",
+        "subtest_failure"
+      ],
+      [
+        "test_int_hito_a_bandit.HitoABanditPolicyTests.test_new_unreviewed_low_finding_is_blocked_by_identity_and_multiplicity",
+        "builtins.AssertionError",
+        "failure"
+      ]
+    ]
+  },
+  "db": [
+    "2026-11-30T18:59:40.775340427Z",
+    "2026-12-01T01:08:25.669255631Z"
+  ],
+  "policy_keys": [
+    "baseline_commit",
+    "baseline_findings",
+    "baseline_summary",
+    "decision",
+    "expires_utc",
+    "historical_files_changed_outside_finding_span",
+    "reviewed_additions",
+    "reviewed_summary",
+    "schema",
+    "scope",
+    "temporary",
+    "valid_from_utc"
+  ],
+  "policy_mismatches": [
+    "app/check_presentation.py",
+    "app/cloud/worker.py",
+    "app/main.py",
+    "app/media.py",
+    "app/render.py"
+  ],
+  "runs": {
+    "general_f01": 46547176829,
+    "general_baseline": 46559352792,
+    "accepted_int_f01": 46547176003
+  },
+  "scope": "General CI reports were compared separately from the protected INT review. No changes to gates or risk acceptances."
+}

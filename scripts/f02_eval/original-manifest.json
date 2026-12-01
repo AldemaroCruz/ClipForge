@@ -1,0 +1,41 @@
+{
+  "scope": "offline audiovisual feasibility evaluation",
+  "accepted_int_commit": "e3079575e02bbe1cf9c0da3bb82a0bb16825cb3d",
+  "accepted_int_run": 46547176003,
+  "native_container": "sha256:f28fe9302f55d92950ccb6c633a52fa66cfb0f7e1f57a2cf76c569e0476286db",
+  "acceptance": "not_promoted",
+  "network": "none",
+  "cpu_max": "400000 100000",
+  "memory_max": 4294967296,
+  "models_sha256": {
+    "Light-ASD AVA": "d44bc3ea7baa8e0946fa3921311714a630ed8b90a1928fab0dbe30d918909317",
+    "Light-ASD ONNX": "8c8ae9f353d07a760542640f0afabdb393c7ef6cabdb12d12874103ae5346c1a",
+    "YuNet": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+  },
+  "input_media_sha256": {
+    "bridge.mp4": "20798185850cac10a134867997329adb4d21f62d6671bbd1bce9555e7174ccb7",
+    "mute.mp4": "75bb20b379ca25f3b151bfa7f0f3de06fdd7ffc6db12d94c2514be85058a7a4c",
+    "dub.mp4": "1f18ffb5e98b0ce37d7f46037ee2acac8c339511fc2bfdabffbc121831336181",
+    "occluded.mp4": "627a361471b4ccdf65d62da76cc1815ff50ebacf2266906a29ae5e20579c1b58",
+    "overlap.mp4": "1bc7b3e84b94f399f7ad82a3ee0543fd2a8bc4d4b3312c7a2f2874f2fdcafb42",
+    "overlap-second.mp4": "9b2f3df27e37d760230b911ef913a5806808b339cfeb6feff17dd0384b16b01d",
+    "dub-second.mp4": "125ae220d73ee8025d5be047597ef0bacc4ad08aa45388c66c14b6c11388188c"
+  },
+  "parity": {
+    "frame_counts": [
+      25,
+      50,
+      100,
+      150
+    ],
+    "maximum_absolute_logit_error": 3.337860107421875e-06
+  },
+  "labels": "Published film subtitles plus independently aligned word times. Negative controls are known edits.",
+  "media_attribution": {
+    "author": "Blender Foundation",
+    "title": "Tears of Steel",
+    "license": "https://creativecommons.org/licenses/by/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm",
+    "changes": "Trimmed and re-encoded excerpt. Controls mute, substitute the audio, mask a region or mix synchronized left/right excerpts."
+  }
+}

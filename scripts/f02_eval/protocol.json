@@ -1,0 +1,343 @@
+{
+  "scorer_sha256": "8c8ae9f353d07a760542640f0afabdb393c7ef6cabdb12d12874103ae5346c1a",
+  "detector_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+  "offset_frames": [
+    -12,
+    -6,
+    0,
+    6,
+    12
+  ],
+  "windows_frames": [
+    25,
+    50,
+    75,
+    100,
+    125,
+    150
+  ],
+  "minimum_window_frames": 8,
+  "development_grid": {
+    "floor": [
+      -0.15,
+      0,
+      0.2
+    ],
+    "minimum_advantage": [
+      0.1,
+      0.25
+    ],
+    "rival_floor": [
+      null,
+      -0.25
+    ]
+  },
+  "utility": {
+    "known_minimum_hits": 154,
+    "known_maximum_exclusive_overlap": 0,
+    "known_maximum_wrong_person": 0,
+    "holdout_minimum_each_speaker_coverage": 0.5,
+    "holdout_minimum_overall_coverage": 0.588,
+    "holdout_minimum_exclusive_precision": 0.95,
+    "holdout_minimum_fraction_turns_covered": 0.75,
+    "holdout_minimum_turns_per_person": 2,
+    "holdout_maximum_exclusive_overlap": 0,
+    "holdout_maximum_unjustified_switches_in_continuous_turn": 0
+  },
+  "known": [
+    {
+      "slug": "natural-turns",
+      "file": "bridge.mp4",
+      "sha256": "20798185850cac10a134867997329adb4d21f62d6671bbd1bce9555e7174ccb7",
+      "segments": [
+        [
+          3,
+          18.28
+        ]
+      ],
+      "labels": [
+        [
+          3.55,
+          4.75,
+          "a"
+        ],
+        [
+          5.6,
+          8.0,
+          "a"
+        ],
+        [
+          8.92,
+          12.25,
+          "b"
+        ],
+        [
+          13.0,
+          14.4,
+          "a"
+        ],
+        [
+          15.95,
+          18.12,
+          "a"
+        ]
+      ]
+    },
+    {
+      "slug": "silence",
+      "file": "mute.mp4",
+      "sha256": "75bb20b379ca25f3b151bfa7f0f3de06fdd7ffc6db12d94c2514be85058a7a4c",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.2,
+          1.9,
+          "silent"
+        ]
+      ]
+    },
+    {
+      "slug": "mouth-with-other-audio",
+      "file": "dub.mp4",
+      "sha256": "1f18ffb5e98b0ce37d7f46037ee2acac8c339511fc2bfdabffbc121831336181",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.2,
+          1.9,
+          "offscreen"
+        ]
+      ]
+    },
+    {
+      "slug": "offscreen-cut",
+      "file": "bridge.mp4",
+      "sha256": "20798185850cac10a134867997329adb4d21f62d6671bbd1bce9555e7174ccb7",
+      "segments": [
+        [
+          16.0,
+          18.28
+        ],
+        [
+          18.28,
+          20.08
+        ],
+        [
+          20.08,
+          22.64
+        ]
+      ],
+      "labels": [
+        [
+          16.1,
+          18.12,
+          "a"
+        ],
+        [
+          18.48,
+          20.46,
+          "offscreen"
+        ]
+      ]
+    },
+    {
+      "slug": "overlap",
+      "file": "overlap.mp4",
+      "sha256": "1bc7b3e84b94f399f7ad82a3ee0543fd2a8bc4d4b3312c7a2f2874f2fdcafb42",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.3,
+          1.88,
+          "multiple"
+        ]
+      ]
+    },
+    {
+      "slug": "overlap-second",
+      "file": "overlap-second.mp4",
+      "sha256": "9b2f3df27e37d760230b911ef913a5806808b339cfeb6feff17dd0384b16b01d",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.32,
+          1.88,
+          "multiple"
+        ]
+      ]
+    },
+    {
+      "slug": "mouth-with-other-audio-second",
+      "file": "dub-second.mp4",
+      "sha256": "125ae220d73ee8025d5be047597ef0bacc4ad08aa45388c66c14b6c11388188c",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.32,
+          1.88,
+          "offscreen"
+        ]
+      ]
+    },
+    {
+      "slug": "lost-reference",
+      "file": "occluded.mp4",
+      "sha256": "627a361471b4ccdf65d62da76cc1815ff50ebacf2266906a29ae5e20579c1b58",
+      "segments": [
+        [
+          0,
+          2.16
+        ]
+      ],
+      "labels": [
+        [
+          0.2,
+          1.9,
+          "offscreen"
+        ]
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "slug": "wikimania-holdout",
+      "file": "wikimania.mp4",
+      "sha256": "98ec377072338415e3ce123ffeb81672d34c8f0ba308cbbb41a788f4d8f7520c",
+      "source_sha256": "e0e64aa2fdbedcffab6b7f29d2885c21881830a76ed5297f7f87ab8ab686cf4c",
+      "source_interval": [
+        0,
+        37
+      ],
+      "source_url": "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/80/Interview_by_Rupika_Sharma_with_Abhinava_Srivastava_%28Partnerships_Working_Group_member%29.webm/Interview_by_Rupika_Sharma_with_Abhinava_Srivastava_%28Partnerships_Working_Group_member%29.webm.360p.vp9.webm",
+      "attribution": "Rupika Sharma, Wikimania 2019 interview, Creative Commons Attribution 3.0",
+      "segments": [
+        [
+          0,
+          37
+        ]
+      ],
+      "geometry": [
+        [
+          0.12,
+          0.49,
+          0.87
+        ],
+        [
+          0.22,
+          0.67
+        ],
+        [
+          28,
+          145
+        ],
+        [
+          34,
+          148
+        ]
+      ],
+      "labels": [
+        [
+          0,
+          0.64,
+          "unknown"
+        ],
+        [
+          0.64,
+          11.12,
+          "a"
+        ],
+        [
+          11.12,
+          11.8,
+          "unknown"
+        ],
+        [
+          11.8,
+          12.52,
+          "b"
+        ],
+        [
+          12.52,
+          13.56,
+          "unknown"
+        ],
+        [
+          13.56,
+          25.28,
+          "a"
+        ],
+        [
+          25.28,
+          25.84,
+          "unknown"
+        ],
+        [
+          25.84,
+          37,
+          "b"
+        ]
+      ]
+    }
+  ],
+  "onsets": {
+    "natural-turns": [
+      [
+        8.68,
+        12.5,
+        "b"
+      ],
+      [
+        12.76,
+        15.74,
+        "a"
+      ]
+    ],
+    "wikimania-holdout": [
+      [
+        0.64,
+        11.12,
+        "a"
+      ],
+      [
+        11.8,
+        12.52,
+        "b"
+      ],
+      [
+        13.56,
+        25.28,
+        "a"
+      ],
+      [
+        25.84,
+        37,
+        "b"
+      ]
+    ]
+  }
+}

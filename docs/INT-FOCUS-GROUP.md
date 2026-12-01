@@ -141,7 +141,7 @@ La evaluación humana continua de la fluidez de F01 sigue pendiente. Al ver un c
 
 ## Encuadrar según quién habla
 
-F02 está en evaluación local. En INT, el recorrido disponible para probar un encuadre sobre una persona sigue siendo **Seguir una persona**. Si compartís ejemplos para una futura prueba de F02, indicá el segundo en que cambia el turno, si se ven las dos caras y dónde quedan voces superpuestas o fuera de cuadro. [Evaluación F02](INT-F02.md)
+Para el focus group del 2 de diciembre, el recorrido disponible en INT es F01, **Seguir una persona**. F02 sigue en evaluación local. Si compartís ejemplos para una futura prueba de F02, indicá el segundo en que cambia el turno, si se ven las dos caras y dónde quedan voces superpuestas o fuera de cuadro. [Evaluación F02](INT-F02-SYNC.md)
 
 ## Base de continuidad y reversión de logos
 

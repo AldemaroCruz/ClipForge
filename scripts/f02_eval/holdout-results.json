@@ -1,0 +1,329 @@
+[
+  {
+    "case": "wikimania-holdout",
+    "policies": {
+      "conservative": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 78,
+        "labelled_single_frames": 852,
+        "labels": {
+          "a": {
+            "a": 68,
+            "insufficient": 183,
+            "multiple": 21,
+            "silent": 283
+          },
+          "b": {
+            "b": 10,
+            "insufficient": 41,
+            "multiple": 151,
+            "silent": 95
+          },
+          "unknown": {
+            "insufficient": 5,
+            "multiple": 4,
+            "silent": 64
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.52,
+            "expected": "a",
+            "onset": 0.64
+          },
+          {
+            "delay_seconds": null,
+            "expected": "b",
+            "onset": 11.8
+          },
+          {
+            "delay_seconds": 1.8,
+            "expected": "a",
+            "onset": 13.56
+          },
+          {
+            "delay_seconds": 3.6,
+            "expected": "b",
+            "onset": 25.84
+          }
+        ],
+        "scope_fallback_frames": 847,
+        "scope_frames": 925,
+        "turn_spans": [
+          {
+            "counts": {
+              "a": 42,
+              "insufficient": 104,
+              "multiple": 5,
+              "silent": 111
+            },
+            "end": 11.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 0.64,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "insufficient": 6,
+              "silent": 12
+            },
+            "end": 12.52,
+            "expected": "b",
+            "missed_span": true,
+            "start": 11.8,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 26,
+              "insufficient": 79,
+              "multiple": 16,
+              "silent": 172
+            },
+            "end": 25.28,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 10,
+              "insufficient": 35,
+              "multiple": 151,
+              "silent": 83
+            },
+            "end": 37.0,
+            "expected": "b",
+            "missed_span": false,
+            "start": 25.84,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "contrast": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 62,
+        "labelled_single_frames": 852,
+        "labels": {
+          "a": {
+            "a": 34,
+            "insufficient": 232,
+            "multiple": 6,
+            "silent": 283
+          },
+          "b": {
+            "b": 28,
+            "insufficient": 113,
+            "multiple": 61,
+            "silent": 95
+          },
+          "unknown": {
+            "insufficient": 9,
+            "silent": 64
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.56,
+            "expected": "a",
+            "onset": 0.64
+          },
+          {
+            "delay_seconds": null,
+            "expected": "b",
+            "onset": 11.8
+          },
+          {
+            "delay_seconds": 1.8,
+            "expected": "a",
+            "onset": 13.56
+          },
+          {
+            "delay_seconds": 3.6,
+            "expected": "b",
+            "onset": 25.84
+          }
+        ],
+        "scope_fallback_frames": 863,
+        "scope_frames": 925,
+        "turn_spans": [
+          {
+            "counts": {
+              "a": 14,
+              "insufficient": 137,
+              "silent": 111
+            },
+            "end": 11.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 0.64,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "insufficient": 6,
+              "silent": 12
+            },
+            "end": 12.52,
+            "expected": "b",
+            "missed_span": true,
+            "start": 11.8,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 20,
+              "insufficient": 95,
+              "multiple": 6,
+              "silent": 172
+            },
+            "end": 25.28,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 28,
+              "insufficient": 107,
+              "multiple": 61,
+              "silent": 83
+            },
+            "end": 37.0,
+            "expected": "b",
+            "missed_span": false,
+            "start": 25.84,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      },
+      "original": {
+        "exclusive_during_overlap": 0,
+        "exclusive_without_visible_match": 0,
+        "fully_missed_labelled_spans": 1,
+        "hits": 99,
+        "labelled_single_frames": 852,
+        "labels": {
+          "a": {
+            "a": 84,
+            "insufficient": 181,
+            "multiple": 7,
+            "silent": 283
+          },
+          "b": {
+            "b": 15,
+            "insufficient": 71,
+            "multiple": 116,
+            "silent": 95
+          },
+          "unknown": {
+            "insufficient": 7,
+            "multiple": 2,
+            "silent": 64
+          }
+        },
+        "onset_delays": [
+          {
+            "delay_seconds": 0.52,
+            "expected": "a",
+            "onset": 0.64
+          },
+          {
+            "delay_seconds": null,
+            "expected": "b",
+            "onset": 11.8
+          },
+          {
+            "delay_seconds": 1.8,
+            "expected": "a",
+            "onset": 13.56
+          },
+          {
+            "delay_seconds": 2.8,
+            "expected": "b",
+            "onset": 25.84
+          }
+        ],
+        "scope_fallback_frames": 826,
+        "scope_frames": 925,
+        "turn_spans": [
+          {
+            "counts": {
+              "a": 57,
+              "insufficient": 94,
+              "silent": 111
+            },
+            "end": 11.12,
+            "expected": "a",
+            "missed_span": false,
+            "start": 0.64,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "insufficient": 6,
+              "silent": 12
+            },
+            "end": 12.52,
+            "expected": "b",
+            "missed_span": true,
+            "start": 11.8,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "a": 27,
+              "insufficient": 87,
+              "multiple": 7,
+              "silent": 172
+            },
+            "end": 25.28,
+            "expected": "a",
+            "missed_span": false,
+            "start": 13.56,
+            "unjustified_switches": 0
+          },
+          {
+            "counts": {
+              "b": 15,
+              "insufficient": 65,
+              "multiple": 116,
+              "silent": 83
+            },
+            "end": 37.0,
+            "expected": "b",
+            "missed_span": false,
+            "start": 25.84,
+            "unjustified_switches": 0
+          }
+        ],
+        "wrong_person_during_single": 0
+      }
+    },
+    "timings": {
+      "baseline_analysis_seconds": 24.132168743000875,
+      "contrast_extra_seconds": 116.60516040100083,
+      "contrast_inferences": 890,
+      "decode_detect_seconds": 7.429624751999654
+    }
+  },
+  {
+    "cgroup_peak_bytes": 490786816,
+    "policy": {
+      "floor": 0.2,
+      "minimum_advantage": 0.1,
+      "rival_floor": null
+    },
+    "process_peak_rss_mib": 519.7734375,
+    "wall_seconds": 148.2245948609998
+  }
+]

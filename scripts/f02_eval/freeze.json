@@ -1,0 +1,26 @@
+{
+  "frozen_at_utc": "2026-12-01T04:08:17Z",
+  "protocol_sha256": "d0f98ae31fd10db0a9e91f9b0863a4a965820f20c9163ac8bcb191a534f11413",
+  "known_results_sha256": "cb066fa8eb42d7478c7ff9cb6b9e0a48ff585378f1d9c8410f63635ddfb04485",
+  "sources_sha256": {
+    "compare.py": "408faebb22ce378b608483da2c64dc0ee61afc5ba9d7612eca0f21c7de791415",
+    "original.py": "584917abdae34c8535e4e3f3a6e92caffc6673f7ee96e55f92170f58ad49b93d",
+    "normalize_interview.py": "c60053f89d8989c1a007934830f7054fea3b57ba9473644dcf339f8b1e2537ce"
+  },
+  "policy": {
+    "floor": 0.2,
+    "minimum_advantage": 0.1,
+    "rival_floor": null
+  },
+  "development_selection": {
+    "natural_hits": 39,
+    "other_errors": 0,
+    "overlap_errors": 0,
+    "policy": {
+      "floor": 0.2,
+      "minimum_advantage": 0.1,
+      "rival_floor": null
+    },
+    "wrong_person": 0
+  }
+}
