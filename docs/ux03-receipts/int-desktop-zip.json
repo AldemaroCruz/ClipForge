@@ -1,0 +1,133 @@
+{
+  "status": "failed",
+  "scope": "real INT portal",
+  "commit": "d3e63b715e0ebf5209b02f7f6169773589c9f0bf",
+  "delivery_run": 46732001960,
+  "checks": [
+    {
+      "name": "existing_test_video_uploaded_without_enqueuing_transcription",
+      "status": "passed"
+    },
+    {
+      "name": "ux03_int_decoded_playback_both_edges_and_tool_state",
+      "status": "passed"
+    },
+    {
+      "name": "ux03_int_selected_zip_revisions_match_downloaded_media",
+      "status": "passed"
+    }
+  ],
+  "step": "supplement_complete",
+  "synthetic_owners": [
+    "2315d4df5ff746a49f216c77a6faf79f"
+  ],
+  "synthetic_projects": [
+    "a54650b870ad4e6bac39ffdf6be9b0d5"
+  ],
+  "fixture": {
+    "bytes": 1692860,
+    "duration_seconds": 24.0,
+    "sha256": "2616d772bf37069c5c3f58ce49985ca328efaaeb333fd37256d31e78ad4a5374",
+    "upload_http_statuses": [
+      200
+    ]
+  },
+  "fixture_execution": {
+    "provider_calls": 0,
+    "commit": "d3e63b715e0ebf5209b02f7f6169773589c9f0bf",
+    "completion_utc": "2026-12-01T20:25:03.842308Z",
+    "status": "passed",
+    "input_sha256": "2616d772bf37069c5c3f58ce49985ca328efaaeb333fd37256d31e78ad4a5374",
+    "execution": "clipforge-int-worker-77qk8"
+  },
+  "edges_seconds": {
+    "start_seen": 1.25,
+    "end_seen": 6.514,
+    "seek": 3.25
+  },
+  "frames": [
+    {
+      "screenshot": "ux03-int-editor-playing-desktop.png",
+      "width": 640,
+      "height": 360,
+      "seconds": 3.25,
+      "colors": 103,
+      "readyState": 4,
+      "viewport": 1366
+    }
+  ],
+  "exports": [
+    {
+      "id": "a0300d0d812d493b9b5ece261228f4d1",
+      "draft_revision": 2,
+      "format": "9:16",
+      "sha256": {
+        "mp4": "f0283b75ff69c7cd0926a262f975b2c6411db3ea601b838b82419506641c9bcf",
+        "srt": "28367b677be31c60e946de0de2dd7a5fd22258e61e106ae0a32648152fa49d19",
+        "vtt": "86fd59a46d02174adca0f12aa1c57b0966ec97d7aff96ca6d6abdcf2840a5483"
+      },
+      "video": {
+        "width": 1080,
+        "height": 1920,
+        "video_seconds": 5.25,
+        "audio_seconds": 5.25,
+        "audio_peak": 4263,
+        "logo_rgb": [
+          230.0,
+          35.0,
+          156.0
+        ],
+        "caption_pixels": 13927
+      }
+    },
+    {
+      "id": "bc64530571c84d7abe7b5eb3988ecc06",
+      "draft_revision": 3,
+      "format": "1:1",
+      "sha256": {
+        "mp4": "9f075b3284328043e3acbbb8df714c8706edaae2ca1563d64fe179c0e25eb53e",
+        "srt": "28367b677be31c60e946de0de2dd7a5fd22258e61e106ae0a32648152fa49d19",
+        "vtt": "86fd59a46d02174adca0f12aa1c57b0966ec97d7aff96ca6d6abdcf2840a5483"
+      },
+      "video": {
+        "width": 1080,
+        "height": 1080,
+        "video_seconds": 5.25,
+        "audio_seconds": 5.25,
+        "audio_peak": 4263,
+        "logo_rgb": [
+          230.0,
+          35.0,
+          156.0
+        ]
+      }
+    }
+  ],
+  "zip": [
+    {
+      "file": "ux03-int-zip-second.zip",
+      "sha256": "577a253f791de1537942477b383a7bd45031466674599d0cde3ecf720cca6a5d",
+      "selections": [
+        "export:bc64530571c84d7abe7b5eb3988ecc06:4"
+      ]
+    },
+    {
+      "file": "ux03-int-zip-two.zip",
+      "sha256": "1317448c956402ef6a7a156e003c8d23cd4ba1071464bf5772279f3bbaa8e46f",
+      "selections": [
+        "export:a0300d0d812d493b9b5ece261228f4d1:4",
+        "export:bc64530571c84d7abe7b5eb3988ecc06:4"
+      ]
+    }
+  ],
+  "failed_step": "supplement_reopen_with_a_new_context_at_390",
+  "failure": "TimeoutError",
+  "synthetic_projects_logically_deleted": [
+    "a54650b870ad4e6bac39ffdf6be9b0d5"
+  ],
+  "synthetic_logo_retired": false,
+  "synthetic_logo_cleanup_error": "TimeoutError",
+  "synthetic_accounts_deactivated": [
+    "2315d4df5ff746a49f216c77a6faf79f"
+  ]
+}

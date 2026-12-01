@@ -1,0 +1,20 @@
+{
+  "scope": "INT read-only check of the first UX03 synthetic owner",
+  "checked_date": "2026-12-01",
+  "mechanism": "IAP and OS Login with temporary key removed",
+  "production_write": false,
+  "admin": false,
+  "logos": [
+    {
+      "id": "87d12528c37d470e92b3c90e7cc11d44",
+      "name": "Marca QA UX03 reproducción",
+      "retired": false,
+      "latest_revision": 1,
+      "style_references": 0,
+      "active_project_references": 0,
+      "retained_project_documents": 0
+    }
+  ],
+  "owner": "2315d4df5ff746a49f216c77a6faf79f",
+  "active": false
+}

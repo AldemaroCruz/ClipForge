@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "scope": "real INT portal",
+  "commit": "d3e63b715e0ebf5209b02f7f6169773589c9f0bf",
+  "delivery_run": 46732001960,
+  "checks": [
+    {
+      "name": "existing_test_video_uploaded_without_enqueuing_transcription",
+      "status": "passed"
+    },
+    {
+      "name": "ux03_int_mobile_visible_decoded_video_and_exact_reopened_properties",
+      "status": "passed"
+    }
+  ],
+  "step": "supplement_complete",
+  "synthetic_owners": [
+    "08adbbb186784ff9b2225e5a12224bd3"
+  ],
+  "synthetic_projects": [
+    "b5330d935b0141f3b91debd45eab05f9"
+  ],
+  "fixture": {
+    "bytes": 1692860,
+    "duration_seconds": 24.0,
+    "sha256": "2616d772bf37069c5c3f58ce49985ca328efaaeb333fd37256d31e78ad4a5374",
+    "upload_http_statuses": [
+      200
+    ]
+  },
+  "fixture_execution": {
+    "execution": "clipforge-int-worker-j595v",
+    "provider_calls": 0,
+    "status": "passed",
+    "completion_utc": "2026-12-01T20:31:10.8687Z",
+    "input_sha256": "2616d772bf37069c5c3f58ce49985ca328efaaeb333fd37256d31e78ad4a5374",
+    "commit": "d3e63b715e0ebf5209b02f7f6169773589c9f0bf"
+  },
+  "mobile_start_review_seconds": 1.258,
+  "frames": [
+    {
+      "screenshot": "ux03-int-editor-playing-390.png",
+      "width": 640,
+      "height": 360,
+      "seconds": 3.25,
+      "colors": 103,
+      "readyState": 4,
+      "viewport": 390
+    }
+  ],
+  "reopened": {
+    "revision": 2,
+    "original_start": 1.25,
+    "original_end": 6.5,
+    "cue_count": 2,
+    "color": "#AFD5FF",
+    "format": "1:1",
+    "logo_revision": 1,
+    "provider_requests": 0
+  },
+  "synthetic_projects_logically_deleted": [
+    "b5330d935b0141f3b91debd45eab05f9"
+  ],
+  "synthetic_logo_retired": true,
+  "synthetic_accounts_deactivated": [
+    "08adbbb186784ff9b2225e5a12224bd3"
+  ]
+}
