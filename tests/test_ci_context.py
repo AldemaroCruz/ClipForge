@@ -113,6 +113,18 @@ class CIContextTests(unittest.TestCase):
         for name in names:
             self.assertEqual((self.destination / name).read_bytes(), (self.source / name).read_bytes())
 
+    def test_f02_evaluation_sources_are_included_in_the_ci_scan_by_exact_name(self):
+        names = {"scripts/f02_eval/compare.py", "scripts/f02_eval/convert.py",
+                 "scripts/f02_eval/normalize_interview.py", "scripts/f02_eval/original.py"}
+        self.assertTrue(names <= ci.SUPPORT_FILES)
+        sibling = "scripts/f02_eval/private.py"
+        (self.source / sibling).write_text("# synthetic unlisted fixture\n", encoding="utf-8")
+        self.prepare()
+        self.verify()
+        self.assertFalse((self.destination / sibling).exists())
+        for name in names:
+            self.assertEqual((self.destination / name).read_bytes(), (self.source / name).read_bytes())
+
     def test_unlisted_config_credentials_state_and_fixture_trees_are_not_read(self):
         rejected = ("config/gha-creds-synthetic.json", "config/private-unreviewed.json",
                     "infra/gcp/int-base/default.tfstate", "infra/gcp/int-base/private.tfvars",

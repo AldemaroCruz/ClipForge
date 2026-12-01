@@ -1265,6 +1265,7 @@ jobs:
             case "$path" in
               .github/workflows/int-hito-b.yml|app/static/account.js|app/static/auth.js|app/static/beta.html|app/static/beta.js|app/static/beta.css|app/static/editorial.js) ;;
               docs/BACKLOG.md|docs/UX-02.md) ;;
+              Dockerfile.ci.dockerignore|scripts/prepare_ci_context.py|tests/test_ci_context.py) ;;
               scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_b_deletion_browser.py|scripts/int_hito_progressive_browser.py|tests/browser_hito_b_e2e.py) ;;
               *) printf 'Outside the UX02 delivery scope: %s\n' "$path" >&2; exit 1 ;;
             esac

@@ -11,6 +11,11 @@
 !scripts/
 !scripts/*.py
 !scripts/*.ps1
+!scripts/f02_eval/
+!scripts/f02_eval/compare.py
+!scripts/f02_eval/convert.py
+!scripts/f02_eval/normalize_interview.py
+!scripts/f02_eval/original.py
 !tests/
 !tests/*.py
 !Dockerfile
