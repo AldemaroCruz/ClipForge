@@ -16,9 +16,11 @@
     <nav class="ux-context-links" aria-label="En Mi cuenta">
       <a href="#account-profile">Perfil</a>
       <a href="#password-panel">Cambiar contraseña</a>
-      <a href="#users-panel" data-account-admin hidden>Usuarios</a>
-      <a href="#recovery-panel" data-account-admin hidden>Recuperación</a>
-      <a href="#audit-panel" data-account-admin hidden>Auditoría</a>
+      <div id="account-admin-links" class="ux-context-links" hidden>
+        <a href="#users-panel">Usuarios</a>
+        <a href="#recovery-panel">Recuperación</a>
+        <a href="#audit-panel">Auditoría</a>
+      </div>
     </nav>
   </aside>
   <div id="account-content" tabindex="-1">

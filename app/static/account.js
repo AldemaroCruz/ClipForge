@@ -90,8 +90,7 @@ if (accountElement("login-form")) {
     if(!user)return; currentUser=user;
     accountElement("account-role").textContent=user.is_admin?"Administrador de usuarios":"Usuario";
     if(user.permissions.includes("users:manage")){
-      for(const id of ["users-panel","recovery-panel","audit-panel"])accountElement(id).hidden=false;
-      for(const link of document.querySelectorAll("[data-account-admin]"))link.hidden=false;
+      for(const id of ["users-panel","recovery-panel","audit-panel","account-admin-links"])accountElement(id).hidden=false;
       try{await refreshUsers();await refreshAudit();}catch(error){accountElement("users-status").textContent=error.message;}
     }
   });
