@@ -8,6 +8,11 @@ from scripts.int_hito_b_browser_ui import open_project_section
 from scripts import int_hito_progressive_browser as progressive
 
 
+def prepare(browser, args, admin, report):
+    state, source = progressive.prepare_owners(browser, args, admin, report)
+    progressive.prepare_upload(browser, args, state, source, report, "progressive")
+
+
 def capture_project_sections(page, report_dir):
     sections = [("clips", "#project-clips", "#clip-list video"),
                 ("transcript", "#transcript-editor", '#transcript-text [data-granularity="word"]'),

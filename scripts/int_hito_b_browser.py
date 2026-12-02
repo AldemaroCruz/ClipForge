@@ -1506,10 +1506,9 @@ def main():
                     action = ux03.prepare if args.mode == "ux03-prepare" else ux03.acceptance
                     action(browser, args, admin, report)
                 elif args.mode in {"ux04-prepare", "ux04"}:
-                    from scripts import int_hito_progressive_browser as progressive
                     from scripts import int_hito_ux04_browser as ux04
 
-                    action = progressive.prepare if args.mode == "ux04-prepare" else ux04.acceptance
+                    action = ux04.prepare if args.mode == "ux04-prepare" else ux04.acceptance
                     action(browser, args, admin, report)
                 elif args.mode in progressive_modes:
                     from scripts import int_hito_progressive_browser as progressive
