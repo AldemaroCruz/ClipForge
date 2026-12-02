@@ -84,7 +84,7 @@ class BrowserHitoBTest(unittest.TestCase):
                       "clip_plan": None, "clip_retries": []}
         recording = os.environ.get("CLIPFORGE_ACTIVITY_CAPTURES") if self._testMethodName.startswith("test_activity_") else None
         self.context = self.browser.new_context(service_workers="block", record_video_dir=recording,
-                                                viewport={"width": 1280, "height": 800})
+                                                viewport={"width": 1280, "height": 800} if recording else None)
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.handle)
         self.page = self.context.new_page()
@@ -2723,7 +2723,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.reload()
         expect(follow).to_be_visible()
         player.evaluate("node => node.dataset.testKeep = 'yes'")
-        chosen = card.get_by_role("checkbox")
+        chosen = card.get_by_role("checkbox", name="Incluir Clip 1 en ZIP", exact=True, include_hidden=True)
         chosen.check()
         follow.click()
         dialog = self.page.get_by_role("dialog", name="Seguir una persona")
@@ -2755,10 +2755,11 @@ class BrowserHitoBTest(unittest.TestCase):
         dialog.get_by_role("checkbox", name="Revisé y acepto conservar el encuadre alternativo en esos intervalos.").check()
         approve.click()
         dialog.get_by_role("button", name="Ver variante guardada").click()
-        expect(player).to_have_attribute("data-test-keep", "yes")
-        expect(chosen).to_be_checked()
         saved = self.page.locator("[data-person-follow-variant]")
         expect(saved.get_by_role("checkbox")).to_be_visible()
+        expect(player).to_have_attribute("data-test-keep", "yes")
+        expect(chosen).to_be_hidden()
+        expect(chosen).to_be_checked()
         saved.get_by_role("button", name="Reabrir seguimiento").click()
         expect(preview).to_have_attribute("src", fixture["preview"])
         expect(dialog.get_by_role("button", name="Ver variante guardada")).to_be_visible()
