@@ -151,7 +151,7 @@
   max-height: calc(100% - 32px);
   overflow: auto;
 }
-#translation-dialog select, #pause-dialog select, #publication-dialog select {
+#translation-dialog select, #pause-dialog select, #publication-dialog select, #advanced-tool {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -560,4 +560,56 @@ html:has(.ux-workspace, .ux-auth) { background: #100f17; }
 
 @media (prefers-reduced-motion: reduce) {
   [data-activity]::before, .activity-skeleton li { animation: none; }
+}
+
+#workspace-detail[data-advanced-open] > [data-project-section] { display: none; }
+.ux-advanced { margin-block: var(--ux-space-4); }
+#advanced-tool { max-width: 22rem; margin-bottom: var(--ux-space-3); }
+.ux-advanced .ux-editor-grid { align-items: start; margin-top: var(--ux-space-2); }
+.ux-advanced .ux-editor-media { min-width: 0; }
+#advanced-source-video {
+  display: block;
+  width: 100%;
+  max-height: min(54vh, 26rem);
+  object-fit: contain;
+  background: var(--ux-canvas);
+}
+.ux-advanced-controls { min-width: 0; }
+.ux-advanced .beta-dialog {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--ux-space-3);
+  overflow: visible;
+  background: var(--ux-panel);
+  color: inherit;
+}
+.ux-advanced .beta-dialog video { max-width: 100%; }
+.ux-advanced-controls :is(fieldset, select, input:not([type="checkbox"]), pre) { min-width: 0; max-width: 100%; }
+.ux-advanced-controls pre { overflow: auto; }
+.ux-advanced [id$="-heading"] { overflow-wrap: anywhere; }
+.ux-advanced :is(h2, h3):focus { outline-offset: 2px; }
+#advanced-retry { margin-bottom: var(--ux-space-2); }
+.ux-card-tools {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: var(--ux-space-2);
+  margin-top: var(--ux-space-2);
+}
+@media (max-width: 680px) {
+  .ux-advanced-picker {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--ux-canvas);
+    padding-block: var(--ux-space-1);
+  }
+  .ux-advanced-picker label { margin-block: 0 var(--ux-space-1); }
+  #advanced-tool { margin: 0; }
+  .ux-advanced :is(h2, h3, video, input, button, select, textarea, summary) { scroll-margin-block-start: 5.5rem; }
+  .ux-advanced .beta-dialog { padding: var(--ux-space-2); }
 }

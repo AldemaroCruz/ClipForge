@@ -57,7 +57,7 @@ COPY app/__init__.py app/auth.py app/auth_db.py app/auth_models.py app/auth_migr
 COPY app/cloud/ /app/app/cloud/
 COPY app/static/account.css app/static/account.html app/static/account.js app/static/auth.js \
      app/static/login.html app/static/recover.html app/static/recover.js \
-     app/static/activity.js app/static/beta.html app/static/beta.css app/static/beta.js app/static/mvp.css app/static/mvp.js \
+     app/static/activity.js app/static/advanced-editor.js app/static/beta.html app/static/beta.css app/static/beta.js app/static/mvp.css app/static/mvp.js \
      app/static/editorial.js app/static/logos.js app/static/transcript.js app/static/publication.js app/static/translation.js app/static/pauses.js app/static/audio-review.js \
      app/static/person-follow.js /app/app/static/
 RUN --network=none --mount=type=bind,source=debs,target=/debs <<'FONT'

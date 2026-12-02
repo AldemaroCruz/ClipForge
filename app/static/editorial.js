@@ -35,7 +35,7 @@
   function button(value, action) {
     const result = node("button", value, "secondary");
     result.type = "button";
-    result.addEventListener("click", action);
+    if (action) result.addEventListener("click", action);
     return result;
   }
 
@@ -62,6 +62,7 @@
     open(initial);
     return open;
   }
+  const advanced = window.ClipForgeAdvanced;
   const draftTool = mountEditorTools(el("draft-form"), "trim");
 
   function sourcePath(state) {
@@ -450,6 +451,7 @@
     if (view === state) {
       el("draft-fields").disabled = busy;
       el("drafts").disabled = busy;
+      el("advanced-tools").disabled = busy;
       el("save").disabled = busy;
       el("export").disabled = busy;
     }
@@ -1864,8 +1866,8 @@
         if (translation) links.append(translation);
       }
       if (!item.audio_origin && item.pause_origin) {
-        const reopen = button("Reabrir ajustes de pausas", () => void window.ClipForgePauses?.open(
-          state.id, item.pause_origin.source, false, item.pause_origin));
+        const reopen = advanced.bind(button("Reabrir ajustes de pausas"), "pauses",
+          () => window.ClipForgePauses.open(state.id, item.pause_origin.source, false, item.pause_origin));
         reopen.dataset.pauseSettings = item.id;
         links.append(reopen);
       } else if (!item.format_origin && !item.audio_origin && item.archive_selection) {
@@ -1875,6 +1877,9 @@
         });
         if (pause) links.append(pause);
       }
+      advanced.attach(card, {id: state.id, key: item.archive_selection || item.id, title,
+        revision: Number(item.archive_selection?.split(":").at(-1)) || item.draft_revision, player, exported: true});
+      advanced.group(links);
       card.append(player, links);
       const zipFormat = item.format_origin || card.dataset.format !== framingDefaults.format ? " · " + card.dataset.format : "";
       const zipLabel = item.draft_revision ? title + " · revisión " + item.draft_revision + zipFormat : title + zipFormat;
@@ -2011,15 +2016,25 @@
   el("drafts").addEventListener("change", event => {
     if (view) void openDraft(view, event.target.value);
   });
-  el("translate").addEventListener("click", () => {
+  function draftAdvancedSource() {
     const draft = view?.draft;
-    if (draft && visible(view)) void window.ClipForgeTranslation?.open(view.id,
-      {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
+    if (!draft || !visible(view)) return null;
+    return {id: view.id, key: "draft:" + draft.id + ":" + draft.revision,
+      title: draft.title, revision: draft.revision, draft: true, dirty: !formMatches(draft), editor: true,
+      player: source, start: draft.format_origin ? 0 : draft.start};
+  }
+
+  advanced.attach(el("draft-form"), draftAdvancedSource);
+  advanced.bind(el("translate"), "translation", () => {
+    const draft = view.draft;
+    return window.ClipForgeTranslation.open(view.id, {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
   });
-  el("pauses").addEventListener("click", () => {
-    const draft = view?.draft;
-    if (draft && visible(view)) void window.ClipForgePauses?.open(view.id,
-      {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
+  advanced.bind(el("pauses"), "pauses", () => {
+    const draft = view.draft;
+    return window.ClipForgePauses.open(view.id, {kind: "draft", id: draft.id, revision: draft.revision}, !formMatches(draft));
+  });
+  el("advanced-tools").addEventListener("click", event => {
+    advanced.open(event.currentTarget, draftAdvancedSource(), [el("translate"), el("pauses")]);
   });
   el("translation-source").addEventListener("click", () => void openTranslationSource());
   const draftLogos = logos.mount("editorial-logos", updateSample);

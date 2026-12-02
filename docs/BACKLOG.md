@@ -164,9 +164,11 @@ La medición aceptada usó el mismo original, transcripción, rangos y estilo, c
 | UX00 y UX01 | Auditoría publicada y prototipo navegable | [Inventario y diseño](UX-00-01.md). |
 | UX02 | Aceptado en INT, intento 2 de `46674916814` | [Matriz, evidencia y reversión](UX-02.md). |
 | UX03 | Desplegado y aceptado en INT en la corrida `46732001960` | [Cobertura, persistencia y evidencia](UX-03.md). |
-| UX04.1 | Implementación en validación | [Lateral contextual, transcripción y búsqueda](UX-04.1.md). |
-| Indicadores de actividad | Candidata independiente | Carga, procesamiento, edición, descarga y feedback de herramientas existentes. [Integración y aceptación](UX-actividad.md). |
-| UX04.2 y UX04.3 | Pendientes | Integrar las herramientas avanzadas restantes y rediseñar la selección y descarga ZIP. |
+| UX04.1 | Aceptado en INT en `46783917078` | [Lateral contextual, transcripción y búsqueda](UX-04.1.md). |
+| Indicadores de actividad | Aceptados en INT en `46892722456` | Carga, procesamiento, edición, descarga y feedback de herramientas existentes. [Integración y aceptación](UX-actividad.md). |
+| Idioma de publicación | Aceptado en INT en `46901676912` | Selector completo, consentimiento y recuperación de la revisión. [Recibos](https://github.com/AldemaroCruz/ClipForge/actions/runs/46901676912/artifacts/15618647962). |
+| UX04.2 | Candidata en entrega | [Guía, matriz y reversión](UX-04.2.md). |
+| UX04.3 | Pendiente | Rediseño de selección y descarga ZIP. |
 
 ## Primer incremento recomendado
 

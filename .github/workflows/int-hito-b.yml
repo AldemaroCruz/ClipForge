@@ -114,7 +114,7 @@ on:
         type: boolean
         default: false
       focused_mov_upload:
-        description: Verify publication language with one MOV upload against the accepted INT runtime
+        description: Verify the advanced editor with one MOV upload against the accepted INT runtime
         required: false
         type: boolean
         default: false
@@ -164,6 +164,7 @@ jobs:
           python -m pip install --no-deps --only-binary=:all: --require-hashes -r requirements-ci-tools.lock
           command -v google-chrome
           node --check app/static/activity.js
+          node --check app/static/advanced-editor.js
           node --check app/static/beta.js
           node --check app/static/mvp.js
           node --check app/static/editorial.js
@@ -1287,11 +1288,11 @@ jobs:
           accepted_phase=f01
           accepted_reports=(browser-f01.json browser-f01-cleanup.json)
           if [[ "$WORKSPACE_MODE" == mov ]]; then
-            base=98c947aaa563f3b560e9cb969a3966b636a938c3
+            base=1e31930cae21150c83ec854f03aac0741166902b
             ux_base="$base"
-            run_id=46892722456
-            artifact_id=15614490068
-            digest=60c78cace7464053861c61422e577a83fc6e58d45436fcd297b75e30d862bf82
+            run_id=46901676912
+            artifact_id=15618647962
+            digest=6d88345b22a7e32968ba5444981e244a45c6bd32e0b7fc1fe5cb6eb55c347067
             accepted_phase=mov
             accepted_reports=(browser-mov.json browser-mov-cleanup.json)
           elif [[ "$WORKSPACE_MODE" == ux04 ]]; then
@@ -1319,9 +1320,11 @@ jobs:
           git diff --name-only --no-renames -z "$ux_base" HEAD | while IFS= read -r -d '' path; do
             if [[ "$WORKSPACE_MODE" == mov ]]; then
               case "$path" in
-                .github/workflows/int-hito-b.yml|app/static/beta.html|app/static/beta.css|app/static/publication.js) ;;
-                scripts/int_hito_mov_browser.py|tests/browser_hito_b_e2e.py) ;;
-                *) printf 'Outside the publication language delivery scope: %s\n' "$path" >&2; exit 1 ;;
+                .github/workflows/int-hito-b.yml|Dockerfile.int-beta|app/int_beta_proxy.py) ;;
+                app/static/advanced-editor.js|app/static/beta.html|app/static/beta.css|app/static/beta.js|app/static/editorial.js|app/static/mvp.js) ;;
+                app/static/audio-review.js|app/static/pauses.js|app/static/person-follow.js|app/static/translation.js|app/static/publication.js) ;;
+                docs/UX-04.2.md|docs/UX-03.md|docs/BACKLOG.md|scripts/int_hito_mov_browser.py|tests/browser_hito_b_e2e.py) ;;
+                *) printf 'Outside the UX04.2 delivery scope: %s\n' "$path" >&2; exit 1 ;;
               esac
               continue
             fi

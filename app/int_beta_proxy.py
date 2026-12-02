@@ -23,7 +23,7 @@ METADATA_IDENTITY = (
 REQUEST_SIZE = 32 * 1024
 LOGO_REQUEST_SIZE = 5 * 1024 * 1024
 ASSETS = frozenset({
-    "activity.js", "account.css", "account.js", "auth.js", "recover.js", "beta.css", "beta.js", "mvp.css", "mvp.js", "editorial.js",
+    "activity.js", "advanced-editor.js", "account.css", "account.js", "auth.js", "recover.js", "beta.css", "beta.js", "mvp.css", "mvp.js", "editorial.js",
     "caption-font.ttf", "caption-font-license.txt", "logos.js", "transcript.js", "publication.js", "translation.js", "pauses.js",
     "audio-review.js", "person-follow.js",
 })

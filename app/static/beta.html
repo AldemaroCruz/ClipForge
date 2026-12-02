@@ -11,6 +11,7 @@
   <script src="/static/auth.js" defer></script>
   <script src="/static/logos.js" defer></script>
   <script src="/static/activity.js" defer></script>
+  <script src="/static/advanced-editor.js" defer></script>
   <script src="/static/mvp.js" defer></script>
   <script src="/static/editorial.js" defer></script>
   <script src="/static/transcript.js" defer></script>
@@ -123,6 +124,35 @@
           <button id="retry-job" type="button" class="secondary" hidden>Reintentar procesamiento</button>
           <button id="delete-project" type="button" class="secondary beta-danger" hidden>Eliminar proyecto</button>
         </div>
+
+        <section id="advanced-editor" class="ux-advanced" aria-labelledby="advanced-heading" hidden>
+          <div class="beta-panel-heading">
+            <h2 id="advanced-heading">Herramientas avanzadas</h2>
+            <button id="advanced-back" type="button" class="secondary">Volver al editor o a la exportación</button>
+          </div>
+          <div class="ux-advanced-picker">
+          <label for="advanced-tool">Herramienta activa</label>
+          <select id="advanced-tool" aria-controls="advanced-controls" aria-describedby="advanced-source-version">
+            <option value="translation">Traducir subtítulos</option>
+            <option value="pauses">Revisar pausas</option>
+            <option value="audio">Mejorar audio</option>
+            <option value="follow">Seguir una persona</option>
+            <option value="publication">Textos para publicar</option>
+          </select>
+          </div>
+          <div class="ux-editor-grid">
+            <section class="ux-editor-media" aria-labelledby="advanced-source-heading">
+              <h3 id="advanced-source-heading"></h3>
+              <p id="advanced-source-version" class="muted"></p>
+              <p id="advanced-unsaved" class="muted" hidden>Los cambios sin guardar permanecen en el editor. La herramienta usa la revisión guardada.</p>
+              <video id="advanced-source-video" controls playsinline preload="none" aria-label="Video de la revisión elegida" hidden></video>
+            </section>
+            <div id="advanced-controls" class="ux-advanced-controls">
+              <p id="advanced-unavailable" class="status" role="status" hidden></p>
+              <button id="advanced-retry" type="button" class="secondary" hidden>Volver a consultar el estado</button>
+            </div>
+          </div>
+        </section>
         <div data-project-section="#project-clips">
         <section id="project-clips" aria-labelledby="heuristic-heading" hidden>
           <div class="beta-panel-heading"><h2 id="heuristic-heading" tabindex="-1">Clips automáticos</h2></div>
@@ -160,6 +190,7 @@
   <button type="button" class="secondary" data-tool="captions" aria-controls="clip-caption-tool-captions">Subtítulos</button>
   <button type="button" class="secondary" data-tool="format" aria-controls="clip-caption-tool-format">Formato</button>
   <button type="button" class="secondary" data-tool="brand" aria-controls="clip-caption-tool-brand">Marca</button>
+  <button type="button" class="secondary" id="clip-caption-advanced-tools" aria-controls="advanced-editor">Herramientas avanzadas</button>
 </div>
             <section id="clip-caption-tool-trim" data-editor-tool="trim">
               <h4>Fragmento del original</h4>
@@ -353,6 +384,7 @@
   <button type="button" class="secondary" data-tool="captions" aria-controls="editorial-tool-captions">Subtítulos</button>
   <button type="button" class="secondary" data-tool="format" aria-controls="editorial-tool-format">Formato</button>
   <button type="button" class="secondary" data-tool="brand" aria-controls="editorial-tool-brand">Marca</button>
+  <button type="button" class="secondary" id="editorial-advanced-tools" aria-controls="advanced-editor">Herramientas avanzadas</button>
 </div>
               <fieldset id="editorial-draft-fields">
                 <legend>Editar borrador</legend>

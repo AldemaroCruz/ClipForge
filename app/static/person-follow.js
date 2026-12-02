@@ -6,6 +6,7 @@
   if (!dialog) return;
 
   const auth = window.ClipForgeAuth;
+  const advanced = window.ClipForgeAdvanced;
   const editorial = window.ClipForgeEditorial;
   const original = el("original");
   const preview = el("preview");
@@ -47,7 +48,7 @@
     }
     clearMedia(original);
     clearMedia(preview);
-    if (dialog.open) dialog.close();
+    advanced.close(dialog);
   }
 
   function selectProject(id) {
@@ -72,8 +73,7 @@
     control.textContent = origin ? "Reabrir seguimiento" : "Seguir una persona";
     control.dataset.personFollow = exportId || source.split(":")[0];
     control.hidden = !enabled;
-    control.addEventListener("click", () => void open(id, source, origin?.preparation_id, selection));
-    return control;
+    return advanced.bind(control, "follow", () => open(id, source, origin?.preparation_id, selection));
   }
 
   function validSource(source, state) {
@@ -326,6 +326,7 @@
 
   function showPreparation(state, item, restore = false) {
     if (!current(state) || !idPattern.test(item?.id) || item?.source?.selection !== state.selection) return;
+    advanced.retry("follow", null);
     state.preparation = item;
     state.preparations.set(item.id, item);
     if (restore && item.settings) {
@@ -348,6 +349,7 @@
       if (current(state) && (restore || state.preparation?.id === id)) showPreparation(state, item, restore);
     } catch (error) {
       if (current(state) && (restore || state.preparation?.id === id)) {
+        advanced.retry("follow", () => refresh(state, id, restore));
         status("No se pudo actualizar el seguimiento. " + (state.preparation ? "Se muestra el último estado conocido. " : "") + error.message);
       }
     }
@@ -364,7 +366,7 @@
     el("accept").checked = false;
     status("Cargando la revisión guardada.");
     clearReference(state);
-    dialog.showModal();
+    dialog.show();
     try {
       const result = await request(state, "?" + new URLSearchParams({selection}));
       if (!current(state)) return;
@@ -444,6 +446,7 @@
   slider.addEventListener("change", () => {
     if (!view?.source) return;
     clearReference(view);
+    if (view.preparation?.status === "completed") status("Elegí la nueva referencia y prepará el seguimiento para revisar los cambios.");
     seek(view);
   });
   timeField.addEventListener("change", () => {
@@ -523,5 +526,7 @@
     void editorial.focusSource(state.id, {kind: "export", id}, "[data-person-follow]");
   });
 
+  advanced.register("follow", dialog, close, () => Boolean(view?.reference && (!view.preparation?.saved_export
+    || !matches(view, view.preparation))));
   window.ClipForgePersonFollow = {button, configure, selectProject};
 })();

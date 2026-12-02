@@ -101,7 +101,7 @@ class BrowserHitoBTest(unittest.TestCase):
             return
         self.assertEqual(ORIGIN, f"{parsed.scheme}://{parsed.netloc}")
         path = parsed.path
-        assets = {"activity.js": "text/javascript", "beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
+        assets = {"activity.js": "text/javascript", "advanced-editor.js": "text/javascript", "beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
                   "beta.css": "text/css", "account.css": "text/css", "account.js": "text/javascript", "transcript.js": "text/javascript",
                   "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript",
@@ -874,6 +874,78 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertNotIn("cues", self.state["caption_updates"][0])
         self.until_text("#job-status", "Procesamiento finalizado · 2 de 2 clips disponibles")
         expect(self.page.locator('[data-clip-file="clip_02.mp4"]')).to_have_attribute("data-clip-status", "available")
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_ux42_switching_tools_keeps_the_open_editor_and_the_published_revision(self):
+        sibling = "clip_02.mp4"
+        self.prepare_progressive_fixture({CLIP: "available", sibling: "pending"})
+        token = f"{CLIP}:3:" + "f" * 64
+        base = f"/jobs/{JOB}/clips/{CLIP}"
+        self.state.update(publications={token: self.publication_fixture(token)})
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        clip = self.page.locator(f'[data-clip-file="{CLIP}"]')
+        zip_selection = clip.get_by_role("checkbox", name="Incluir Clip 1 en ZIP")
+        zip_selection.check()
+        clip.get_by_role("button", name="Editar subtítulos").click()
+        cue = self.page.locator("#clip-caption-cues textarea").first
+        cue.fill("Una corrección sin guardar.")
+        cue.evaluate("node => window.ux42Cue = node")
+        prepare = self.page.locator("#clip-caption-advanced-tools")
+        prepare.press("Enter")
+        select = self.page.get_by_role("combobox", name="Herramienta activa")
+        expect(self.page.locator("#advanced-unsaved")).to_be_visible()
+        expect(self.page.locator("#advanced-source-version")).to_have_text("Versión guardada · revisión 3")
+        select.press("End")
+        publication = self.page.get_by_role("dialog", name="Preparar textos para publicar")
+        expect(publication).to_be_visible()
+        expect(select).to_be_focused()
+        field = publication.locator("#publication-title")
+        field.fill("Edición manual de publicación")
+        self.page.route(f"**{base}?inline=true", lambda route: self.serve_webm(route, FRAMING_WEBM))
+        player = self.page.locator("#advanced-source-video")
+        player.evaluate("""async video => {
+            window.ux42Player = video;
+            video.muted = true;
+            await video.play();
+            video.currentTime = 0.2;
+        }""")
+        self.page.wait_for_function("() => window.ux42Player.readyState >= 2 && !window.ux42Player.seeking")
+        player.evaluate("video => video.pause()")
+        position = player.evaluate("video => video.currentTime")
+        self.capture_activity("ux42-desktop")
+
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.emulate_media(reduced_motion="reduce")
+        select.select_option("audio")
+        expect(publication).to_be_hidden()
+        expect(self.page.locator("#advanced-unavailable")).to_contain_text("abrí el clip como borrador")
+        self.state["clip_plan"][sibling] = "available"
+        self.until_text("#job-status", "2 de 2 clips disponibles")
+        select.press("End")
+        expect(field).to_have_value("Edición manual de publicación")
+        self.assertTrue(player.evaluate("video => video === window.ux42Player"))
+        self.assertAlmostEqual(position, player.evaluate("video => video.currentTime"), places=2)
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        player.scroll_into_view_if_needed()
+        self.capture_activity("ux42-mobile")
+        expect(self.page.locator("#advanced-controls dialog:visible")).to_have_count(1)
+        self.page.locator("#advanced-back").press("Enter")
+        expect(prepare).to_be_focused()
+        expect(cue).to_have_value("Una corrección sin guardar.")
+        self.assertTrue(cue.evaluate("node => node === window.ux42Cue"))
+        expect(zip_selection).to_be_checked()
+        self.assertEqual([], self.state["publication_requests"])
+        self.assertEqual([], self.state["translation_requests"])
+
+        prepare.press("Enter")
+        select.press("End")
+        expect(field).to_have_value("Edición manual de publicación")
+        self.page.locator("#delete-project").click()
+        self.page.locator("#project-delete-confirm").click()
+        self.page.get_by_text("Proyecto eliminado de tu cuenta", exact=True).wait_for()
+        expect(self.page.locator("#advanced-editor")).to_be_hidden()
+        expect(self.page.locator("#advanced-controls dialog[open]")).to_have_count(0)
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 

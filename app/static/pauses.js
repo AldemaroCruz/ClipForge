@@ -6,6 +6,7 @@
   if (!dialog) return;
 
   const auth = window.ClipForgeAuth;
+  const advanced = window.ClipForgeAdvanced;
   const {sourceTime} = window.ClipForgeCaptionFields;
   const kinds = {draft: "Borrador", export: "Exportación", automatic: "Clip automático"};
   const pending = new Set(["queued", "running", "validating", "rendering"]);
@@ -49,7 +50,7 @@
     }
     stopMedia(el("original"));
     stopMedia(el("preview"));
-    dialog.close();
+    advanced.close(dialog);
   }
 
   function selectProject(id) {
@@ -70,12 +71,12 @@
     control.type = "button";
     control.className = "secondary";
     control.dataset.pauseReview = sourceKey(source);
-    control.addEventListener("click", () => void open(id, source));
-    return control;
+    return advanced.bind(control, "pauses", () => open(id, source));
   }
 
   function chooseSource(state, key) {
     const source = state.sources.get(key);
+    advanced.retry("pauses", null);
     state.source = source;
     state.key = key;
     state.review = null;
@@ -102,7 +103,7 @@
     view = state;
     el("workspace").hidden = true;
     activity.show(el("status"), "Cargando revisiones guardadas.", "ring");
-    dialog.showModal();
+    dialog.show();
     try {
       const library = await request(state, "");
       if (!current(state)) return;
@@ -252,8 +253,10 @@
     el("analyze").hidden = ready;
     el("analyze").disabled = !state.available.has(state.key) || state.busy || pending.has(review?.status);
     el("review").hidden = !ready;
-    el("guidance").textContent = candidates.length ? "Escuchá cada pausa y marcá sólo las que quieras retirar."
-      : "No se encontraron pausas internas con evidencia suficiente para recortar.";
+    el("guidance").textContent = state.renders.size && !render
+      ? "Cambió la selección. Prepará otra vista previa antes de aprobar."
+      : candidates.length ? "Escuchá cada pausa y marcá sólo las que quieras retirar."
+        : "No se encontraron pausas internas con evidencia suficiente para recortar.";
     for (const box of el("candidates").querySelectorAll("input")) box.disabled = state.busy;
     const original = source ? source.end - source.start : 0;
     const removed = candidates.filter(item => state.checked.has(item.id)).reduce((total, item) => total + item.duration, 0);
@@ -279,11 +282,12 @@
             || (renderPending && activeRender(state)?.id !== render.id)) return;
         if (renderPending) state.renders.set(planKey(item.pause_ids), item);
         else setReview(state, item);
-        if (!renderPending) reviewStatus(state);
+        reviewStatus(state);
         update(state);
       } catch (error) {
         if (current(state) && state.pollEpoch === epoch && state.review?.id === review.id) {
           activity.mark(el("render-info"));
+          advanced.retry("pauses", () => watch(state, state.review, activeRender(state)));
           status(state, "No se pudo actualizar el análisis de pausas. Se muestra el último estado conocido. " + error.message);
         }
       }
@@ -363,5 +367,6 @@
     void window.ClipForgeEditorial?.focusSource(id, {kind: "export", id: saved.id});
   });
 
+  advanced.register("pauses", dialog, close, () => Boolean(view?.checked.size && !activeRender(view)?.saved_export));
   window.ClipForgePauses = {selectProject, button, open, eligible};
 })();

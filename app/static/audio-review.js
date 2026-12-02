@@ -6,6 +6,7 @@
   if (!dialog) return;
 
   const auth = window.ClipForgeAuth;
+  const advanced = window.ClipForgeAdvanced;
   const idPattern = /^[a-f0-9]{32}$/;
   const time = new Intl.NumberFormat("es", {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const level = el("level-volume");
@@ -40,7 +41,7 @@
       view = null;
     }
     Object.values(players).forEach(stopMedia);
-    dialog.close();
+    advanced.close(dialog);
   }
 
   function selectProject(id) {
@@ -66,8 +67,7 @@
     control.className = "secondary";
     control.textContent = origin ? "Reabrir ajustes de audio" : "Mejorar audio";
     control.dataset[origin ? "audioSettings" : "improveAudio"] = item.id;
-    control.addEventListener("click", () => void open(id, source, origin?.edit_id));
-    return control;
+    return advanced.bind(control, "audio", () => open(id, source, origin?.edit_id));
   }
 
   async function open(id, source, editId) {
@@ -80,7 +80,7 @@
     el("workspace").hidden = true;
     el("playback-status").textContent = "";
     activity.show(el("status"), "Cargando la variante fuente.");
-    dialog.showModal();
+    dialog.show();
     try {
       const params = new URLSearchParams({source_id: source.id, revision: source.revision});
       const loaded = await request(state, editId ? "/" + editId : "?" + params);
@@ -157,6 +157,7 @@
     if (edit?.status === "queued") return "En espera de procesamiento.";
     if (edit?.status === "running") return edit.stage === "analyzing" ? "Analizando audio." : "Preparando comparación.";
     if (edit?.status === "failed") return edit.error || "No se pudo preparar la comparación.";
+    if (!edit && state.edit?.status === "completed") return "Cambiaron los ajustes. Prepará otra comparación antes de guardar.";
     if (edit?.status !== "completed") return "";
     if (!edit.settings.level_volume && !edit.settings.reduce_noise) {
       return "Resultado disponible. Se reutiliza la fuente con sus ajustes originales.";
@@ -261,5 +262,7 @@
   el("source-open").addEventListener("click", () => focusExport(view?.source, "[data-improve-audio]"));
   el("open").addEventListener("click", () => focusExport(view?.edit?.saved_export, "[data-audio-settings]"));
 
+  advanced.register("audio", dialog, close, () => Boolean(view?.source && (level.checked || noise.checked)
+    && !matchingEdit(view)?.saved_export));
   window.ClipForgeAudioReview = {selectProject, button, isManualVariant};
 })();

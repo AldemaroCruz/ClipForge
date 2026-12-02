@@ -295,6 +295,7 @@ async function initBeta() {
   const caption = suffix => element("clip-caption-" + suffix);
   const captionFields = window.ClipForgeCaptionFields;
   const captionTool = captionFields?.mountEditorTools(caption("form"), "captions");
+  const advanced = window.ClipForgeAdvanced;
   const captionHighlight = captionFields?.mountCaptionHighlight(caption, caption("preview"), paintCaptionSample);
   const logos = window.ClipForgeLogos;
   const deleteDialog = element("project-delete-dialog");
@@ -402,7 +403,10 @@ async function initBeta() {
     if (!link) return false;
     const target = element(hash.slice(1));
     if (!target || target.hidden) return false;
-    if (workspacePage === "project") selectProjectSection(hash);
+    if (workspacePage === "project") {
+      if (focus || write) advanced.leave();
+      selectProjectSection(hash);
+    }
     else markContext(hash);
     if (write && location.hash !== hash) history.pushState(history.state, "", hash);
     if ((focus || write) && narrowContext.matches) context.open = false;
@@ -421,8 +425,9 @@ async function initBeta() {
   }
 
   function canLeaveProject() {
-    return canLeaveCaption() && (!window.ClipForgeEditorial?.hasUnsavedChanges()
-      || window.confirm("Hay cambios sin guardar en el borrador. ¿Querés salir del proyecto?"));
+    if (captionView?.busy && captionView.data) return false;
+    return !(captionView?.dirty || window.ClipForgeEditorial?.hasUnsavedChanges() || advanced.hasUnsavedChanges())
+      || window.confirm("Hay cambios sin guardar. ¿Querés salir del proyecto?");
   }
 
   function endSelection() {
@@ -708,6 +713,7 @@ async function initBeta() {
   function renderJob() {
     const clips = betaAvailableClips(job);
     syncZipProject();
+    advanced.selectProject(zipProject || null);
     window.ClipForgePublication?.selectProject(zipProject || null);
     window.ClipForgeTranslation?.selectProject(zipProject || null);
     window.ClipForgePauses?.selectProject(zipProject || null);
@@ -760,6 +766,18 @@ async function initBeta() {
     syncCaptionRender();
     syncZipSource(selectedId, "automatic", clips.map(clip => [clip.file, zipToken(clip)]));
     renderClipCards(clips);
+  }
+
+  function automaticTools(id, clip, output, label) {
+    const selection = zipToken(clip);
+    if (!selection) return [];
+    const source = {kind: "automatic", id: clip.file, revision: clip.captions.revision, selection};
+    return [
+      output.srt && window.ClipForgeTranslation.button(id, source),
+      window.ClipForgePauses.button(id, {...source, start: clip.start, end: clip.end}),
+      window.ClipForgePersonFollow.button(id, selection, clip.end - clip.start),
+      window.ClipForgePublication.action(id, selection, label),
+    ].filter(Boolean);
   }
 
   function renderClipCards(clips) {
@@ -818,20 +836,7 @@ async function initBeta() {
       edit.type = "button";
       edit.addEventListener("click", () => openCaptions(clip.file, {trigger: edit}));
       actions.append(edit, download);
-      const mediaSelection = zipToken(clip);
-      const publication = window.ClipForgePublication?.action(selectedId, mediaSelection, label);
-      if (publication) actions.append(publication);
-      const translation = mediaSelection && output.srt && window.ClipForgeTranslation?.button(selectedId, {
-        kind: "automatic", id: clip.file, revision: clip.captions.revision, selection: mediaSelection,
-      });
-      if (translation) actions.append(translation);
-      const pause = mediaSelection && window.ClipForgePauses?.button(selectedId, {
-        kind: "automatic", id: clip.file, revision: clip.captions.revision, selection: mediaSelection,
-        start: clip.start, end: clip.end,
-      });
-      if (pause) actions.append(pause);
-      const follow = window.ClipForgePersonFollow?.button(selectedId, mediaSelection, clip.end - clip.start);
-      if (follow) actions.append(follow);
+      actions.append(...automaticTools(selectedId, clip, output, label));
       if (output?.mp4 && output.mp4 !== path) {
         const original = betaText("a", "MP4 inicial");
         original.href = path;
@@ -866,6 +871,8 @@ async function initBeta() {
         if (timeline.version) note.dataset.version = timeline.version;
         card.append(note);
       }
+      advanced.attach(card, {id: selectedId, key: zipToken(clip), title: label, revision: clip.captions?.revision, player});
+      advanced.group(actions);
       card.append(player, actions);
       const include = zipCheckbox(selectedId, "automatic", clip.file, label);
       if (include) card.append(include);
@@ -911,7 +918,7 @@ async function initBeta() {
     caption("revision").textContent = "";
     caption("fields").disabled = false;
     caption("tool-brand").inert = false;
-    caption("edit-range").disabled = caption("save-draft").disabled = false;
+    caption("edit-range").disabled = caption("advanced-tools").disabled = caption("save-draft").disabled = false;
     caption("cues").replaceChildren();
     caption("downloads").replaceChildren();
     caption("downloads").hidden = true;
@@ -1220,6 +1227,7 @@ async function initBeta() {
     caption("fields").disabled = busy;
     caption("tool-brand").inert = busy;
     caption("edit-range").disabled = busy;
+    caption("advanced-tools").disabled = busy;
     caption("save-draft").disabled = busy;
     caption("save").disabled = busy || (view.quick && !view.data.cues.length);
   }
@@ -1604,7 +1612,8 @@ async function initBeta() {
   }
   window.addEventListener("popstate", () => requestAnimationFrame(() => readRoute(true)));
   window.addEventListener("beforeunload", event => {
-    if (session.signal.aborted || !(captionView?.dirty || window.ClipForgeEditorial?.hasUnsavedChanges())) return;
+    if (session.signal.aborted || !(captionView?.dirty || window.ClipForgeEditorial?.hasUnsavedChanges()
+        || advanced.hasUnsavedChanges())) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -1661,6 +1670,7 @@ async function initBeta() {
   });
   document.addEventListener("clipforge-session-ended", () => {
     session.abort();
+    advanced.selectProject(null);
     workspace.hidden = true;
     element("workspace-nav").hidden = true;
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
@@ -1685,6 +1695,19 @@ async function initBeta() {
   caption("form").addEventListener("submit", event => {
     event.preventDefault();
     void exportCaptions();
+  });
+  caption("advanced-tools").addEventListener("click", event => {
+    const view = captionView;
+    const saved = view?.data;
+    if (!saved) return;
+    const clip = {file: view.file, start: saved.start, end: saved.end, captions: saved};
+    const output = betaCaptionOutput(view.id, view.file, saved);
+    const selection = zipToken(clip);
+    const label = "Clip " + Number(view.file.slice(5, 7));
+    const path = (output?.mp4 || "/jobs/" + view.id + "/clips/" + view.file) + "?inline=true";
+    advanced.open(event.currentTarget, {id: view.id, key: selection || "captions:" + view.file + ":" + saved.revision,
+      title: label, revision: saved.revision, draft: !selection, dirty: view.dirty, editor: true, player: caption("preview"), path},
+    automaticTools(view.id, clip, output, label));
   });
   caption("save-draft").addEventListener("click", () => void saveCaptions(false, null, true));
   caption("history").addEventListener("toggle", () => {

@@ -86,6 +86,7 @@
   }
 
   const activity = window.ClipForgeActivity;
+  const advanced = window.ClipForgeAdvanced;
 
   function renderExports(id, exports) {
     const zip = window.ClipForgeZip;
@@ -142,6 +143,9 @@
           });
           if (pause) links.append(pause);
         }
+        advanced.attach(article, {id, key: item.archive_selection || item.id, title,
+          revision: Number(item.archive_selection?.split(":").at(-1)) || item.draft_revision, player, exported: true});
+        advanced.group(links);
         article.append(player, links);
         const include = zip?.includeExport(id, "manual", item.id, (item.audio_origin ? title : "clip manual") + " " + range);
         if (include) article.append(include);

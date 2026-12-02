@@ -6,6 +6,7 @@
   if (!dialog) return;
 
   const auth = window.ClipForgeAuth;
+  const advanced = window.ClipForgeAdvanced;
   const {sourceTime} = window.ClipForgeCaptionFields;
   const form = el("form");
   const language = el("language");
@@ -45,7 +46,7 @@
     clearTimeout(view.timer);
     view.controller.abort();
     view = null;
-    if (dialog.open) dialog.close();
+    advanced.close(dialog);
   }
 
   function selectProject(id) {
@@ -67,8 +68,7 @@
     button.className = "secondary";
     button.dataset.publicationSelection = selection;
     button.textContent = "Preparar textos para publicar";
-    button.addEventListener("click", () => void open(id, selection, label));
-    return button;
+    return advanced.bind(button, "publication", () => open(id, selection, label));
   }
 
   function languageLabel(code) {
@@ -105,9 +105,13 @@
     return Boolean(values.title || values.description || values.hashtags.length);
   }
 
+  function hasUnsavedChanges() {
+    return Boolean(view && !form.hidden && JSON.stringify(inputValues()) !== view.baseline);
+  }
+
   function close() {
     if (!view) return;
-    if (!form.hidden && JSON.stringify(inputValues()) !== view.baseline
+    if (hasUnsavedChanges()
         && !window.confirm("¿Cerrar sin guardar los cambios de estos textos?")) return;
     endView();
   }
@@ -249,7 +253,7 @@
     el("target").textContent = label;
     el("saved").replaceChildren();
     el("status").textContent = "Cargando los textos de esta exportación.";
-    dialog.showModal();
+    dialog.show();
     try {
       const record = await request(state, "", recordQuery(state));
       if (!current(state)) return;
@@ -424,5 +428,6 @@
   });
   for (const field of fields) el("copy-" + field).addEventListener("click", () => void copy(field));
 
+  advanced.register("publication", dialog, endView, hasUnsavedChanges);
   window.ClipForgePublication = {selectProject, action};
 })();

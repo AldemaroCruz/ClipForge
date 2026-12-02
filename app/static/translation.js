@@ -6,6 +6,7 @@
   if (!dialog) return;
 
   const auth = window.ClipForgeAuth;
+  const advanced = window.ClipForgeAdvanced;
   const {sourceTime} = window.ClipForgeCaptionFields;
   const labels = {es: "Español", en: "Inglés"};
   const kinds = {draft: "Borrador", export: "Exportación", automatic: "Clip automático"};
@@ -26,8 +27,7 @@
     control.className = "secondary";
     control.dataset.subtitleTranslation = sourceKey(source);
     control.textContent = "Traducir subtítulos";
-    control.addEventListener("click", () => void open(id, source));
-    return control;
+    return advanced.bind(control, "translation", () => open(id, source));
   }
 
   const activity = window.ClipForgeActivity;
@@ -47,11 +47,15 @@
     view.controller.abort();
     view = null;
     el("cues").replaceChildren();
-    dialog.close();
+    advanced.close(dialog);
+  }
+
+  function hasUnsavedChanges() {
+    return [...(view?.working.values() || [])].some(work => work.dirty);
   }
 
   function close() {
-    if ([...(view?.working.values() || [])].some(work => work.dirty)
+    if (hasUnsavedChanges()
         && !window.confirm("¿Cerrar sin guardar los cambios de la traducción?")) return;
     finish();
   }
@@ -173,9 +177,13 @@
       showSource(state, previous !== state.source);
       orderRuns(state);
       el("workspace").hidden = false;
+      advanced.retry("translation", null);
       status(state, !state.provider?.configured ? state.provider?.reason || "La traducción automática no está disponible." : "");
     } catch (error) {
-      if (iteration === state.iteration) status(state, error.message);
+      if (current(state) && iteration === state.iteration) {
+        status(state, "No se pudo actualizar la traducción. " + error.message);
+        advanced.retry("translation", () => refresh(state));
+      }
     }
   }
 
@@ -187,7 +195,7 @@
     clearReview(state);
     el("workspace").hidden = true;
     el("status").textContent = "Cargando revisiones de subtítulos.";
-    dialog.showModal();
+    dialog.show();
     await refresh(state);
   }
 
@@ -283,12 +291,14 @@
     try {
       const run = await request(state, "/" + id);
       if (!current(state) || state.runId !== id) return;
+      advanced.retry("translation", null);
       const known = state.runs.get(id);
       state.runs.set(id, known?.saved_draft && !run.saved_draft ? {...run, saved_draft: known.saved_draft} : run);
       orderRuns(state, id);
     } catch (error) {
       if (current(state) && state.runId === id) {
         activity.mark(el("run-summary"));
+        advanced.retry("translation", () => poll(state, id));
         status(state, "No se pudo actualizar la traducción. Se muestra el último estado conocido. " + error.message);
       }
     }
@@ -427,5 +437,6 @@
   el("save").addEventListener("click", saveVariant);
   el("open").addEventListener("click", () => void openVariant());
 
+  advanced.register("translation", dialog, finish, hasUnsavedChanges);
   window.ClipForgeTranslation = {button, open, selectProject, language};
 })();
