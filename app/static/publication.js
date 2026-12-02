@@ -8,6 +8,9 @@
   const auth = window.ClipForgeAuth;
   const {sourceTime} = window.ClipForgeCaptionFields;
   const form = el("form");
+  const language = el("language");
+  const languageOptions = new Map([...language.options].map(option => [option.value, option.label]));
+  const languageNames = new Intl.DisplayNames(["es"], {type: "language", fallback: "none"});
   const fields = ["title", "description", "hashtags"];
   const pending = new Set(["queued", "running"]);
   let project = null;
@@ -68,13 +71,31 @@
     return button;
   }
 
+  function languageLabel(code) {
+    if (languageOptions.has(code)) return languageOptions.get(code);
+    let name;
+    try {
+      name = languageNames.of(code);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+    return (name || "Idioma registrado") + " (" + code + ")";
+  }
+
   function inputValues() {
-    return {language: el("language").value.trim(), title: el("title").value.trim(),
+    return {language: language.value, title: el("title").value.trim(),
       description: el("description").value.trim(), hashtags: el("hashtags").value.trim().split(/[\s,]+/u).filter(Boolean)};
   }
 
   function assign(values) {
-    el("language").value = values.language || "auto";
+    const code = values.language || "auto";
+    language.querySelector("[data-publication-extra-language]")?.remove();
+    if (!languageOptions.has(code)) {
+      const option = new Option(languageLabel(code), code);
+      option.dataset.publicationExtraLanguage = "";
+      language.add(option);
+    }
+    language.value = code;
     el("title").value = values.title || "";
     el("description").value = values.description || "";
     el("hashtags").value = (values.hashtags || []).join(" ");
@@ -93,6 +114,7 @@
 
   function resetReview(state) {
     state.preview = null;
+    state.reviewEpoch = (state.reviewEpoch || 0) + 1;
     el("consent").checked = false;
     el("consent-panel").hidden = true;
     el("payload").replaceChildren();
@@ -107,6 +129,13 @@
     el("preview").textContent = state.suggestion && !pending.has(state.suggestion.status)
       ? "Generar otras opciones" : "Revisar texto y destino";
     el("generate").disabled = busy || !state.preview || !el("consent").checked;
+    const suggestion = state.suggestion;
+    const completed = suggestion?.status === "completed";
+    const selected = values.language === "auto" ? state.record?.target.language : values.language;
+    const matches = completed && suggestion.language === selected;
+    el("suggestions").hidden = !matches;
+    activity.show(el("suggestion-language"), completed ? "Sugerencias generadas en " + languageLabel(suggestion.language) + "."
+      + (matches ? "" : " Elegí ese idioma para verlas.") : "");
     for (const field of fields) el("copy-" + field).disabled = !values[field].length;
   }
 
@@ -157,7 +186,6 @@
     clearTimeout(state.timer);
     state.suggestion = item;
     const completed = item?.status === "completed";
-    el("suggestions").hidden = !completed;
     el("title-options").replaceChildren();
     if (completed) {
       for (const [index, title] of item.titles.entries()) {
@@ -175,7 +203,8 @@
       el("use-hashtags").hidden = !item.hashtags.length;
     }
     if (pending.has(item?.status)) {
-      activity.show(el("ai-status"), "Preparando sugerencias. Podés editar o guardar tus propios textos.", "ai");
+      activity.show(el("ai-status"), "Preparando sugerencias en " + languageLabel(item.language)
+        + ". Podés editar o guardar tus propios textos.", "ai");
       state.timer = setTimeout(() => void poll(state), 3000);
     } else if (item?.status === "failed") {
       activity.show(el("ai-status"), item.error || "No se completaron las sugerencias. Podés seguir editando los textos.");
@@ -186,7 +215,7 @@
   }
 
   function useSuggestion(state, item, field, text) {
-    if (!current(state)) return;
+    if (!current(state) || state.suggestion !== item || el("suggestions").hidden) return;
     el(field).value = text;
     state.suggestionId = item.id;
     updateControls(state);
@@ -215,6 +244,7 @@
     view = state;
     resetReview(state);
     form.reset();
+    el("language-note").textContent = "";
     form.hidden = true;
     el("target").textContent = label;
     el("saved").replaceChildren();
@@ -257,7 +287,10 @@
       const saved = await send();
       if (!current(state)) return;
       const changed = JSON.stringify(inputValues()) !== snapshot;
-      if (!changed) assign(saved);
+      if (!changed) {
+        assign(saved);
+        if (language.value !== values.language) resetReview(state);
+      }
       state.baseline = JSON.stringify({language: saved.language, title: saved.title,
         description: saved.description, hashtags: saved.hashtags});
       if (!changed) state.suggestionId = saved.suggestion_id;
@@ -284,27 +317,28 @@
   }
 
   function reviewParameters(state) {
-    return {selection: state.selection, language: el("language").value.trim(),
+    return {selection: state.selection, language: language.value,
       instructions: el("instructions").value.trim()};
   }
 
   async function prepareReview() {
     const state = view;
-    if (!state || el("preview").disabled || !el("language").reportValidity()) return;
+    if (!state || el("preview").disabled || !language.reportValidity()) return;
     const parameters = reviewParameters(state);
     const newAttempt = Boolean(state.suggestion);
     resetReview(state);
+    const reviewEpoch = state.reviewEpoch;
     state.reviewing = true;
     updateControls(state);
     activity.show(el("ai-status"), "Preparando el texto para que lo revises.", "ring");
     try {
       const result = await request(state, "/preview", {body: parameters});
-      if (!current(state) || JSON.stringify(parameters) !== JSON.stringify(reviewParameters(state))) return;
+      if (!current(state) || state.reviewEpoch !== reviewEpoch) return;
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
         byte => byte.toString(16).padStart(2, "0")).join("");
-      state.preview = {parameters, id, token: result.preview_token, newAttempt};
+      state.preview = {parameters, id, token: result.preview_token, newAttempt, language: result.language};
       const provider = result.provider;
-      el("destination").textContent = [provider.provider, provider.model, provider.destination, result.language]
+      el("destination").textContent = [provider.provider, provider.model, provider.destination, languageLabel(result.language)]
         .filter(Boolean).join(" · ");
       el("payload").textContent = typeof result.payload_text === "string"
         ? result.payload_text : JSON.stringify(result.payload_text, null, 2);
@@ -312,7 +346,7 @@
       el("consent-panel").hidden = false;
       activity.show(el("ai-status"), "");
     } catch (error) {
-      if (current(state)) activity.show(el("ai-status"), error.message);
+      if (current(state) && state.reviewEpoch === reviewEpoch) activity.show(el("ai-status"), error.message);
     } finally {
       state.reviewing = false;
       if (current(state)) updateControls(state);
@@ -328,7 +362,7 @@
     try {
       const sending = request(state, "/suggestions", {body: {...preview.parameters,
         preview_token: preview.token, request_id: preview.id, consent: true, new_attempt: preview.newAttempt}});
-      activity.show(el("ai-status"), "Solicitando sugerencias.", "ai");
+      activity.show(el("ai-status"), "Solicitando sugerencias en " + languageLabel(preview.language) + "…", "ai");
       const item = await sending;
       if (!current(state)) return;
       resetReview(state);
@@ -368,9 +402,12 @@
   });
   form.addEventListener("input", event => {
     if (!view) return;
-    if (event.target === el("language") || event.target === el("instructions")) {
+    if (event.target === language) {
+      el("language-note").textContent = hasText(inputValues()) ? "Cambiar el idioma no traduce los textos actuales." : "";
+    }
+    if (event.target === language || event.target === el("instructions")) {
       resetReview(view);
-      if (!pending.has(view.suggestion?.status)) activity.show(el("ai-status"), "");
+      if (!view.sending && !pending.has(view.suggestion?.status)) activity.show(el("ai-status"), "");
     }
     updateControls(view);
   });

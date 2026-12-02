@@ -832,8 +832,7 @@
     <p id="publication-status" class="status beta-message" role="status"></p>
     <form id="publication-form" hidden>
       <label for="publication-language">Idioma de los textos</label>
-      <input type="text" id="publication-language" maxlength="21" list="publication-languages" aria-describedby="publication-language-help" required>
-      <datalist id="publication-languages">
+      <select id="publication-language" aria-describedby="publication-language-help publication-language-note">
         <option value="auto">Idioma del clip</option>
         <option value="es">Español</option>
         <option value="en">Inglés</option>
@@ -841,8 +840,9 @@
         <option value="fr">Francés</option>
         <option value="it">Italiano</option>
         <option value="de">Alemán</option>
-      </datalist>
-      <p id="publication-language-help" class="muted">Usá el código del idioma, como es para español o en para inglés.</p>
+      </select>
+      <p id="publication-language-help" class="muted">Elegí el idioma de los títulos, la descripción y los hashtags.</p>
+      <p id="publication-language-note" class="beta-message muted" role="status"></p>
       <label for="publication-title">Título</label>
       <div class="publication-field">
         <input type="text" id="publication-title" maxlength="120">
@@ -885,6 +885,7 @@
           <button id="publication-generate" type="button" disabled>Solicitar sugerencias</button>
         </div>
         <p id="publication-ai-status" class="status beta-message" role="status"></p>
+        <p id="publication-suggestion-language" class="beta-message muted" role="status"></p>
         <div id="publication-suggestions" hidden>
           <p>Revisá las sugerencias antes de guardarlas en el paquete.</p>
           <div id="publication-title-options" class="actions" aria-label="Títulos sugeridos"></div>

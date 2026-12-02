@@ -151,7 +151,7 @@
   max-height: calc(100% - 32px);
   overflow: auto;
 }
-#translation-dialog select, #pause-dialog select {
+#translation-dialog select, #pause-dialog select, #publication-dialog select {
   width: 100%;
   min-width: 0;
   min-height: 44px;

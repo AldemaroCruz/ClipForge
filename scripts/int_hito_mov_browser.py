@@ -1,4 +1,4 @@
-"""Protected INT activity acceptance with one QuickTime upload."""
+"""Protected INT publication language acceptance with one QuickTime upload."""
 
 import json
 
@@ -94,6 +94,76 @@ def playback(page, player, second):
     player.evaluate("video => video.pause()")
 
 
+def check_publication_language(page, args, job):
+    selection_path = f"/jobs/{job}/publication"
+    suggestions = []
+
+    def prevent_submission(route):
+        suggestions.append(True)
+        route.abort()
+
+    page.route(f"**{selection_path}/suggestions", prevent_submission)
+    open_project_section(page, "#project-clips")
+    action = page.locator("#clip-list [data-publication-selection]").first
+    language = page.get_by_role("combobox", name="Idioma de los textos")
+    option_values = ["auto", "es", "en", "pt", "fr", "it", "de"]
+    option_labels = ["Idioma del clip", "Español", "Inglés", "Portugués", "Francés", "Italiano", "Alemán"]
+    action.click()
+    language.wait_for()
+    portal.require(language.locator("option").evaluate_all("options => options.map(option => option.value)") == option_values
+                   and language.locator("option").all_text_contents() == option_labels, "publication_complete_language_menu")
+    title, description, hashtags = ("Prueba del selector", "Texto manual de QA.", "#Prueba #Clip")
+    for field, value in (("title", title), ("description", description), ("hashtags", hashtags)):
+        page.locator(f"#publication-{field}").fill(value)
+    language.press("Home")
+    language.press("ArrowDown")
+    portal.require(language.input_value() == "es", "publication_spanish_keyboard")
+    preview = page.locator("#publication-preview")
+    review = portal.click_response(page, preview, selection_path + "/preview", "POST", 200)
+    portal.require(review.request.post_data_json["language"] == review.json()["language"] == "es", "publication_spanish_preview")
+    consent = page.locator("#publication-consent")
+    consent.check()
+    page.screenshot(path=args.report.parent / "mov-publication-language-desktop.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    language.press("ArrowDown")
+    portal.require(language.input_value() == "en" and not consent.is_checked()
+                   and page.locator("#publication-consent-panel").is_hidden(), "publication_language_invalidates_review")
+    portal.require(page.locator("#publication-language-note").inner_text()
+                   == "Cambiar el idioma no traduce los textos actuales.", "publication_explicit_no_translation")
+    review = portal.click_response(page, preview, selection_path + "/preview", "POST", 200)
+    portal.require(review.request.post_data_json["language"] == review.json()["language"] == "en", "publication_english_preview")
+    save = page.locator("#publication-save")
+    for code in ("en", "es"):
+        if code == "es":
+            language.press("ArrowUp")
+        response = portal.click_response(page, save, selection_path, "PUT", 200)
+        body = response.json()
+        portal.require(response.request.post_data_json["language"] == body["language"] == code
+                       and (body["title"], body["description"], body["hashtags"]) == (title, description, hashtags.split()),
+                       "publication_preserves_manual_text_and_language")
+        page.get_by_text(f"Revisión {body['revision']} guardada para el paquete.", exact=True).wait_for()
+        page.locator("#publication-close").click()
+        action.click()
+        language.wait_for()
+        portal.require(language.input_value() == code, "publication_reopens_saved_language")
+
+    language.press("Home")
+    for index, code in enumerate(option_values):
+        if index:
+            language.press("ArrowDown")
+        portal.require(language.input_value() == code, "publication_all_languages_reachable_at_390")
+    portal.require(page.locator("#publication-dialog").evaluate(
+        "dialog => dialog.getBoundingClientRect().right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth"),
+        "publication_language_no_mobile_overflow")
+    language.press("Home")
+    language.press("ArrowDown")
+    page.screenshot(path=args.report.parent / "mov-publication-language-mobile.png")
+    portal.require(not suggestions, "publication_no_suggestion_requests")
+    page.locator("#publication-close").click()
+    return {"menu": option_values, "previewed": ["es", "en"], "saved_and_reopened": ["en", "es"],
+            "model_requests": len(suggestions), "viewport": 390}
+
+
 def acceptance(browser, args, admin, report):
     account = capacity.new_accounts()[0]
     state = {"schema": SCHEMA, "account": account, "owner_id": None, "projects": {}}
@@ -114,7 +184,7 @@ def acceptance(browser, args, admin, report):
         report["step"] = "activity_mov_upload_and_worker"
         path = args.video.with_suffix(".MOV")
         data = path.read_bytes()
-        _, result, report["observations"] = upload(page, args, state, data)
+        job, result, report["observations"] = upload(page, args, state, data)
         media = result.get("media") or {}
         portal.require(result["status"] == "completed" and result["clips"]
                        and media.get("video_codec") == "h264" and media.get("audio_codec") == "aac",
@@ -134,8 +204,12 @@ def acceptance(browser, args, admin, report):
         report["mov"] = {"bytes": len(data), "duration_seconds": media["duration_seconds"],
                          "browser_mime": "", "fixture_sha256": portal.digest_of(path),
                          "clip_played": True, "original_seek_seconds": 4}
+        report["step"] = "publication_language_without_model"
+        page.set_viewport_size({"width": 1280, "height": 800})
+        report["publication_language"] = check_publication_language(page, args, job)
         portal.logout(page)
     portal.check(report, "activity_on_real_mov_upload_processing_and_playback")
+    portal.check(report, "publication_language_keyboard_preview_persistence_and_isolation")
 
 
 def cleanup(browser, args, admin, report):

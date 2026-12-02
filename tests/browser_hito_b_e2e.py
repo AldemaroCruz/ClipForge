@@ -607,14 +607,16 @@ class BrowserHitoBTest(unittest.TestCase):
         record = records[selection]
         if suffix == "/preview":
             self.state["publication_previews"].append(body)
-            return {"preview_token": "d" * 64, "provider": record["provider"], "language": body["language"],
-                    "payload_text": {"content": "Recolectamos agua de lluvia para regar."},
+            language = record["target"]["language"] if body["language"] == "auto" else body["language"]
+            return {"preview_token": "d" * 64, "provider": record["provider"], "language": language,
+                    "payload_text": {"content": "Recolectamos agua de lluvia para regar.", "language": language},
                     "system_instructions": "Usá el contenido del fragmento."}, 200
         if suffix == "/suggestions":
             self.state["publication_requests"].append(body)
             if self.state.get("interrupt_publication_receipt") and len(self.state["publication_requests"]) == 1:
                 return {"detail": "Respuesta interrumpida."}, 503
-            record["suggestion"] = {"id": "8" * 32, "status": "queued"}
+            record["suggestion"] = {"id": "8" * 32, "status": "queued",
+                                    "language": record["target"]["language"] if body["language"] == "auto" else body["language"]}
             return record["suggestion"], 202
         if suffix in {"", "/reuse"}:
             self.state["publication_writes"].append(body)
@@ -1344,7 +1346,14 @@ class BrowserHitoBTest(unittest.TestCase):
         description = self.page.locator("#publication-description")
         tags = self.page.locator("#publication-hashtags")
         expect(title).to_have_value("Agua de lluvia")
-        expect(self.page.locator("#publication-language")).to_have_value("es")
+        language = self.page.get_by_role("combobox", name="Idioma de los textos")
+        options = [("auto", "Idioma del clip"), ("es", "Español"), ("en", "Inglés"), ("pt", "Portugués"),
+                   ("fr", "Francés"), ("it", "Italiano"), ("de", "Alemán")]
+        self.assertEqual([list(option) for option in options], language.locator("option").evaluate_all(
+            "options => options.map(option => [option.value, option.label])"))
+        expect(language).to_have_value("es")
+        expect(self.page.locator("#publication-language-help")).to_have_text(
+            "Elegí el idioma de los títulos, la descripción y los hashtags.")
         description.fill("Texto manual antes de solicitar sugerencias.")
         self.page.locator("#publication-save").click()
         expect(self.page.locator("#publication-saved")).to_contain_text("Revisión 1")
@@ -1360,6 +1369,19 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(self.page.locator("#publication-consent-panel")).to_be_hidden()
         self.page.locator("#publication-preview").click()
         consent.check()
+        language.press("ArrowDown")
+        expect(language).to_have_value("en")
+        expect(self.page.locator("#publication-language-note")).to_have_text(
+            "Cambiar el idioma no traduce los textos actuales.")
+        expect(self.page.locator("#publication-consent-panel")).to_be_hidden()
+        expect(consent).not_to_be_checked()
+        expect(description).to_have_value("Texto manual antes de solicitar sugerencias.")
+        self.assertEqual([], self.state["publication_requests"])
+        language.press("ArrowUp")
+        expect(language).to_have_value("es")
+        self.page.locator("#publication-preview").click()
+        consent.check()
+        expect(self.page.locator("#publication-destination")).to_contain_text("Español")
         generate.click()
         expect(self.page.locator("#publication-ai-status")).to_contain_text("Respuesta interrumpida")
         generate.click()
@@ -1370,14 +1392,23 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertFalse(first["new_attempt"])
         self.assertEqual(("es", "Mencioná el riego."), (first["language"], first["instructions"]))
         description.fill("Edición manual durante la generación.")
+        language.press("ArrowDown")
+        expect(language).to_have_value("en")
+        expect(self.page.locator("#publication-ai-status")).to_contain_text("Preparando sugerencias en Español")
         self.page.locator("#publication-save").click()
         expect(self.page.locator("#publication-saved")).to_contain_text("Revisión 2")
+        self.assertEqual("en", self.state["publication_writes"][-1]["language"])
         self.state["publications"][selection]["suggestion"].update(
             status="completed", titles=["Agua para el huerto", "Recolección de lluvia", "Riego sencillo"],
             description="Guardamos la lluvia para el huerto.", hashtags=["#Huerto", "#Lluvia"],
         )
-        expect(self.page.locator("#publication-suggestions")).to_be_visible(timeout=8000)
+        expect(self.page.locator("#publication-suggestion-language")).to_have_text(
+            "Sugerencias generadas en Español. Elegí ese idioma para verlas.", timeout=8000)
+        expect(self.page.locator("#publication-suggestions")).to_be_hidden()
         expect(description).to_have_value("Edición manual durante la generación.")
+        expect(language).to_have_value("en")
+        language.press("ArrowUp")
+        expect(self.page.locator("#publication-suggestions")).to_be_visible()
         self.page.locator('[data-publication-title-option="1"]').click()
         expect(title).to_have_value("Recolección de lluvia")
         self.page.locator("#publication-use-description").click()
@@ -1403,15 +1434,58 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(title).to_have_value("Recolección de lluvia")
         expect(description).to_have_value("Recolectamos lluvia para el huerto.")
         expect(self.page.locator("#publication-saved")).to_contain_text("Revisión 3")
+        expect(language).to_have_value("es")
+        language.press("ArrowDown")
+        expect(language).to_have_value("en")
+        expect(title).to_have_value("Recolección de lluvia")
+        expect(description).to_have_value("Recolectamos lluvia para el huerto.")
+        expect(tags).to_have_value("#Huerto #Lluvia")
+        self.page.locator("#publication-preview").click()
+        consent.check()
+        expect(self.page.locator("#publication-destination")).to_contain_text("Inglés")
+        expect(self.page.locator("#publication-payload")).to_contain_text('"language": "en"')
+        self.assertEqual("en", self.state["publication_previews"][-1]["language"])
+        generate.click()
+        expect(self.page.locator("#publication-ai-status")).to_contain_text("Preparando sugerencias en Inglés")
+        self.assertEqual("en", self.state["publication_requests"][-1]["language"])
+        self.page.locator("#publication-save").click()
+        expect(self.page.locator("#publication-saved")).to_contain_text("Revisión 4")
         self.page.locator("#publication-close").click()
-        self.page.set_viewport_size({"width": 375, "height": 760})
+        action.click()
+        expect(language).to_have_value("en")
+        expect(tags).to_have_value("#Huerto #Lluvia")
+        self.page.locator("#publication-close").click()
+        self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.locator(f'[data-clip-file="{other}"]').get_by_role(
             "button", name="Preparar textos para publicar", exact=True).click()
         expect(title).to_have_value("Freno de bicicleta")
         expect(self.page.locator("#publication-download")).to_be_hidden()
         self.assertTrue(self.page.locator("#publication-dialog").evaluate(
             "dialog => dialog.clientWidth >= dialog.scrollWidth && dialog.getBoundingClientRect().right <= innerWidth"))
-        self.assertEqual(2, len(self.state["publication_requests"]))
+        language.press("Home")
+        for index, (code, _) in enumerate(options):
+            if index:
+                language.press("ArrowDown")
+            expect(language).to_have_value(code)
+            expect(language).to_be_focused()
+        self.assertEqual(3, len(self.state["publication_requests"]))
+        self.assertEqual(4, len(self.state["publication_previews"]))
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#publication-close").click()
+        self.state["publications"][second]["saved"] = {
+            "revision": 1, "language": "pt-br", "title": "Freio", "description": "", "hashtags": [],
+        }
+        self.page.locator(f'[data-clip-file="{other}"]').get_by_role(
+            "button", name="Preparar textos para publicar", exact=True).click()
+        expect(language).to_have_value("pt-br")
+        expect(language.locator("option:checked")).to_contain_text("(pt-br)")
+        expect(language.locator("option")).to_have_count(8)
+        expect(title).to_have_value("Freio")
+        title.fill("Freios")
+        self.page.locator("#publication-save").click()
+        expect(self.page.locator("#publication-saved")).to_contain_text("Revisión 2")
+        self.assertEqual("pt-br", self.state["publication_writes"][-1]["language"])
+        self.assertEqual(3, len(self.state["publication_requests"]))
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
