@@ -242,10 +242,15 @@ def _stream(item, request, filename, inline=False, *, chunk_large=False):
 
 @router.get("/jobs/{job_id}/source")
 def source(job_id: str, request: Request):
-    item = _doc(job_id)["manifest"].get("input.mp4")
+    document = _doc(job_id)
+    item = document["manifest"].get("input.mp4")
     if not item:
         raise HTTPException(404, "Original no disponible")
-    return _stream(item, request, "input.mp4", True, chunk_large=True)
+    brand = (document.get("payload", {}).get("media") or {}).get("major_brand")
+    if brand:
+        item = {**item, "content_type": "video/quicktime" if brand == "qt  " else "video/mp4"}
+    filename = "input.mov" if item["content_type"] == "video/quicktime" else "input.mp4"
+    return _stream(item, request, filename, True, chunk_large=True)
 
 
 def _clip(job_id, filename):

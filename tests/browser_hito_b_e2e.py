@@ -203,6 +203,10 @@ class BrowserHitoBTest(unittest.TestCase):
         fields = request.all_headers()
         self.state["puts"].append((request.method, fields.get("content-range"),
                                   bool({"cookie", "x-csrf-token", "authorization", "referer"}.intersection(fields))))
+        if self.state.get("short_upload"):
+            self.state.setdefault("upload_mimes", []).append(fields.get("content-type"))
+            route.fulfill(status=200, headers=headers)
+            return
         index = len(self.state["puts"])
         if self.state.get("manual_resume"):
             if index in {1, 5}:
@@ -285,7 +289,7 @@ class BrowserHitoBTest(unittest.TestCase):
                 return {"deleted": True}, 200
         if path == "/beta/limits":
             return {"max_bytes": MAX_SIZE, "min_duration_seconds": 20, "max_duration_seconds": 180,
-                    "max_dimension": 1920, "formats": ["MP4 (H.264 + AAC)"], "worker_concurrency": 1,
+                    "max_dimension": 1920, "formats": ["MP4 y MOV (H.264 + AAC)"], "worker_concurrency": 1,
                     "active_jobs_per_user": 1, "selection_mode": "heuristic_voice",
                     "person_follow_enabled": self.state.get("follow_enabled", False)}, 200
         if path == "/beta/uploads" and method == "POST":
@@ -294,6 +298,8 @@ class BrowserHitoBTest(unittest.TestCase):
             return {"id": JOB, "status": self.state["status"], "upload_url": GCS}, 201
         if path == f"/beta/uploads/{JOB}/start" and method == "POST":
             self.state["starts"].append(path)
+            if self.state.pop("fail_confirmation", False):
+                return {"detail": "No se pudo confirmar la carga privada. Intenta nuevamente."}, 503
             self.state["status"] = "queued"
             return {"id": JOB, "status": "queued", "dispatch_status": "pending"}, 202
         if path == f"/beta/jobs/{JOB}/retry" and method == "POST" and self.state["clip_plan"]:
@@ -921,6 +927,42 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual(1, len(self.state["starts"]))
         self.assertEqual([f"bytes */{size}", f"bytes {CHUNK}-{size - 1}/{size}"],
                          [item[1] for item in self.state["puts"][-2:]])
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_mov_selection_and_confirmation_retry_keep_the_original_transfer(self):
+        for browser_mime in ("video/quicktime", ""):
+            with self.subTest(browser_mime=browser_mime):
+                self.state.update(short_upload=True, fail_confirmation=True, puts=[], starts=[], reservations=[], upload_mimes=[])
+                self.page.goto(ORIGIN + "/")
+                field = self.page.locator("#upload-video")
+                self.until_text("#upload-limits", "MP4 y MOV")
+                self.assertIn(".mov", field.get_attribute("accept"))
+                field.set_input_files({"name": "otro.avi", "mimeType": "video/x-msvideo", "buffer": b"avi"})
+                self.page.locator("#upload-submit").click()
+                self.until_text("#upload-status", "Selecciona un MP4 o MOV")
+                self.assertEqual([], self.state["reservations"])
+                field.evaluate("""(input, mime) => {
+                    const selection = new DataTransfer();
+                    selection.items.add(new File(["fixture"], "Voz.MOV", {type: mime}));
+                    input.files = selection.files;
+                    input.dispatchEvent(new Event("change", {bubbles: true}));
+                }""", browser_mime)
+                self.assertEqual(browser_mime, field.evaluate("input => input.files[0].type"))
+                self.until_text("#upload-file-name", "Voz.MOV")
+                self.until_text("#upload-status", "Listo para subir")
+                self.page.get_by_role("link", name="Estilos y logos").click()
+                self.page.locator("#workspace-nav").get_by_role("link", name="Proyectos").click()
+                self.until_text("#upload-file-name", "Voz.MOV")
+                self.page.locator("#upload-submit").click()
+                self.until_text("#upload-status", "No se pudo confirmar la carga")
+                expect(self.page.locator("#upload-pending-project")).to_be_visible()
+                self.page.get_by_role("button", name="Reintentar confirmación").click()
+                self.until_text("#job-status", "Pendiente")
+                self.assertEqual(["video/quicktime"], self.state["upload_mimes"])
+                self.assertEqual(1, len(self.state["reservations"]))
+                self.assertEqual(2, len(self.state["starts"]))
+                self.assertEqual("Voz.MOV", self.state["reservations"][0][1]["filename"])
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 

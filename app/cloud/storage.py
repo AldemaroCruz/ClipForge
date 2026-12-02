@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qs, quote, urlsplit
 import requests
-from .config import BETA_MAX_BYTES, settings
+from .config import BETA_MAX_BYTES, BETA_ORIGINAL_TYPES, settings
 
 _TRANSPORT_ERRORS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
 
@@ -126,18 +126,20 @@ def _resumable_location(location, name):
     return location
 
 
-def start_resumable(name, size, origin):
+def start_resumable(name, size, origin, content_type="video/mp4"):
     """Mint a create-only capability for exactly one server-selected object."""
     if type(size) is not int or not 0 < size <= BETA_MAX_BYTES:
         raise InvalidUpload("Original upload size exceeds the pilot bounds")
+    if content_type not in BETA_ORIGINAL_TYPES.values():
+        raise InvalidUpload("Invalid pilot original content type")
     cfg = settings()
     endpoint = urlsplit(cfg.endpoint)
     path = "/upload/storage/v1/b/" + quote(cfg.bucket, safe="") + "/o"
     response = request(
         "POST", cfg.endpoint + path,
         params={"uploadType": "resumable", "name": name, "ifGenerationMatch": "0"},
-        json={"contentType": "video/mp4"},
-        headers={"Origin": origin, "X-Upload-Content-Type": "video/mp4",
+        json={"contentType": content_type},
+        headers={"Origin": origin, "X-Upload-Content-Type": content_type,
                  "X-Upload-Content-Length": str(size)},
         timeout=(4, 10),
     )
@@ -167,7 +169,7 @@ def beta_original_metadata(name):
     try:
         item = response.json()
         if (not isinstance(item, dict) or item.get("name") != name
-                or item.get("contentType") != "video/mp4" or item.get("contentEncoding")):
+                or item.get("contentType") not in BETA_ORIGINAL_TYPES.values() or item.get("contentEncoding")):
             raise InvalidUpload("Original upload metadata mismatch")
         size, generation = item.get("size"), item.get("generation")
         if (not isinstance(size, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", size)
@@ -177,7 +179,7 @@ def beta_original_metadata(name):
         if len(digest) != 16:
             raise InvalidUpload("Original upload integrity metadata mismatch")
         return {"name": name, "bytes": int(size), "generation": generation,
-                "content_type": "video/mp4", "md5": digest.hex()}
+                "content_type": item["contentType"], "md5": digest.hex()}
     except (ValueError, TypeError, KeyError, binascii.Error):
         raise InvalidUpload("Original upload integrity metadata mismatch") from None
     finally:

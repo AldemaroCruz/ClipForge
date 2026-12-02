@@ -209,7 +209,8 @@ def upload_video(page, path, report, transfer, *, existing_projects=(), track_re
     require(response["status"] == 200 and isinstance(limits, dict), "pilot_limits_unavailable")
     require(limits["selection_mode"] == "heuristic_voice" and limits["worker_concurrency"] == BETA_WORKER_CONCURRENCY
             and limits["active_jobs_per_user"] == 1 and
-            limits["formats"] == ["MP4 (H.264 + AAC)"] and limits["max_bytes"] == BETA_MAX_BYTES
+            limits["formats"] in (["MP4 (H.264 + AAC)"], ["MP4 y MOV (H.264 + AAC)"])
+            and limits["max_bytes"] == BETA_MAX_BYTES
             and limits["min_duration_seconds"] == 20 and limits["max_duration_seconds"] == BETA_MAX_SECONDS
             and limits["max_dimension"] == BETA_MAX_DIMENSION, "pilot_limits_unexpected")
     report["limits"] = {key: limits[key] for key in (
@@ -1361,10 +1362,11 @@ def main():
     progressive_state_modes = progressive_modes - {"progressive-prepare-batch", "ux02-prepare", "ux03-prepare", "ux04-prepare"}
     progressive_video_modes = progressive_modes - {"progressive-cleanup"}
     f01_modes = {"f01", "f01-cleanup"}
+    mov_modes = {"mov", "mov-cleanup"}
     parser.add_argument("mode", choices=["prepare", "verify", "deletion-recheck", "styles", "framing", "zip", "logos", "mixed-zip",
                                          *sorted(caption_modes | d01_modes | d02_modes | d03_modes | e01_modes
                                                  | e02_modes | e03_modes | e04_modes | e04_worker_modes | c05_formats_modes
-                                                 | progressive_modes | f01_modes)])
+                                                 | progressive_modes | f01_modes | mov_modes)])
     parser.add_argument("--commit", required=True)
     parser.add_argument("--frontend-revision", required=True)
     parser.add_argument("--api-revision", required=True)
@@ -1403,7 +1405,7 @@ def main():
             "d02", "d02-cleanup",
             "d03", "d03-cleanup",
             "e01-cleanup", "e02-reuse-prepare", "e02", "e02-cleanup", "e03", "e03-cleanup", "e04", "e04-cleanup",
-            "c05-formats", "c05-formats-cleanup", "f01-cleanup",
+            "c05-formats", "c05-formats-cleanup", "f01-cleanup", "mov-cleanup",
         })
         require(args.report != args.state, "report_and_state_paths_must_differ")
         shared_http.private_file(args.report, must_exist=False)
@@ -1417,13 +1419,14 @@ def main():
                 "c05_cleanup_evidence_argument")
         require((args.mode in e04_worker_modes | progressive_video_modes | {"prepare", "styles", "framing", "zip", "logos", "caption-color-prepare", "d01-prepare",
                                "d02-prepare", "d02", "d03-prepare", "e01", "e02-prepare", "e02-reuse-prepare", "e02",
-                               "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats", "f01"}
+                               "e03-prepare", "e03", "e04-prepare", "e04", "c05-formats-prepare", "c05-formats", "f01", "mov"}
                  and args.video is not None and args.video.is_absolute()
                  and args.video.is_file() and args.video.suffix.lower() == ".mp4") or
                 (args.mode in {"verify", "deletion-recheck", "caption-color-baseline", "mixed-zip",
                                "caption-color", "caption-color-cleanup", "d01", "d01-cleanup", "d02-cleanup",
                                "d03", "d03-cleanup", "e01-cleanup", "e02-cleanup", "e03-cleanup", "e04-cleanup",
-                               "c05-formats-cleanup", "c05-formats-recover-cleanup", "progressive-cleanup", "f01-cleanup"}
+                               "c05-formats-cleanup", "c05-formats-recover-cleanup", "progressive-cleanup", "f01-cleanup",
+                               "mov-cleanup"}
                  and args.video is None), "fixture_argument")
         admin = shared_http.validate_admin(json.loads(os.environ.pop("INT_BOOTSTRAP_ADMIN_JSON", "")))
         from playwright.sync_api import sync_playwright
@@ -1499,6 +1502,11 @@ def main():
                     from scripts import int_hito_f01_browser as f01
 
                     action = f01.acceptance if args.mode == "f01" else f01.cleanup
+                    action(browser, args, admin, report)
+                elif args.mode in mov_modes:
+                    from scripts import int_hito_mov_browser as mov
+
+                    action = mov.acceptance if args.mode == "mov" else mov.cleanup
                     action(browser, args, admin, report)
                 elif args.mode in {"ux03-prepare", "ux03"}:
                     from scripts import int_hito_ux03_browser as ux03

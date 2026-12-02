@@ -16,7 +16,7 @@ from . import caption_styles, creator_logos, repository as repo
 from . import storage
 from .config import (
     BETA_MAX_ACTIVE, BETA_MAX_BYTES, BETA_MAX_DIMENSION, BETA_MAX_SECONDS,
-    BETA_MIN_SECONDS, BETA_UPLOAD_SECONDS, BETA_WORKER_CONCURRENCY,
+    BETA_MIN_SECONDS, BETA_ORIGINAL_TYPES, BETA_UPLOAD_SECONDS, BETA_WORKER_CONCURRENCY,
     person_follow_enabled,
 )
 from .router import _dispatch
@@ -37,7 +37,7 @@ class Upload(BaseModel):
 def limits():
     return {"max_bytes": BETA_MAX_BYTES, "min_duration_seconds": BETA_MIN_SECONDS,
             "max_duration_seconds": BETA_MAX_SECONDS, "max_dimension": BETA_MAX_DIMENSION,
-            "formats": ["MP4 (H.264 + AAC)"], "worker_concurrency": BETA_WORKER_CONCURRENCY,
+            "formats": ["MP4 y MOV (H.264 + AAC)"], "worker_concurrency": BETA_WORKER_CONCURRENCY,
             "active_jobs_per_user": 1, "queue_capacity": BETA_MAX_ACTIVE,
             "selection_mode": "heuristic_voice", "person_follow_enabled": person_follow_enabled()}
 
@@ -89,6 +89,10 @@ def _original(principal, item):
     return storage.beta_original(principal.workspace_id, item["id"])
 
 
+def _content_type(filename):
+    return BETA_ORIGINAL_TYPES.get(filename.rpartition(".")[2].lower()) if "." in filename else None
+
+
 def _open_upload(principal, job_id):
     with get_engine().begin() as connection:
         # Keep the owner/project lock through issuance and persistence so a
@@ -106,7 +110,8 @@ def _open_upload(principal, job_id):
             storage.cancel_resumable(previous, name)
             if storage.beta_original_metadata(name) is not None:
                 return result
-        location = storage.start_resumable(name, item["source_bytes"], auth_settings().origin)
+        content_type = _content_type(item.get("source_filename", "")) or BETA_ORIGINAL_TYPES["mp4"]
+        location = storage.start_resumable(name, item["source_bytes"], auth_settings().origin, content_type)
         connection.execute(text("""
             INSERT INTO cloud_upload_sessions(job_id,url) VALUES (:j,:u)
             ON CONFLICT (job_id) DO UPDATE SET url=EXCLUDED.url
@@ -118,9 +123,9 @@ def _open_upload(principal, job_id):
 @router.post("/uploads", status_code=201)
 def create_upload(payload: Upload, request: Request):
     filename = payload.filename.strip()
-    if (len(filename) < 5 or not filename.lower().endswith(".mp4") or "/" in filename or "\\" in filename
+    if (len(filename) < 5 or not _content_type(filename) or "/" in filename or "\\" in filename
             or re.search(r"[\x00-\x1f\x7f]", filename)):
-        raise HTTPException(422, "Selecciona un archivo MP4 con un nombre válido.")
+        raise HTTPException(422, "Selecciona un archivo MP4 o MOV con un nombre válido.")
     if payload.bytes > BETA_MAX_BYTES:
         raise HTTPException(413, UPLOAD_SIZE_ERROR)
     key = request.headers.get("Idempotency-Key")
@@ -156,7 +161,9 @@ def start_job(job_id: str, request: Request):
                 if original is None:
                     raise HTTPException(409, "La carga del video todavía no ha terminado.")
                 too_large = original["bytes"] > BETA_MAX_BYTES
-                mismatch = too_large or original["bytes"] != item["source_bytes"]
+                expected_type = _content_type(item.get("source_filename", "")) or BETA_ORIGINAL_TYPES["mp4"]
+                mismatch = (too_large or original["bytes"] != item["source_bytes"]
+                            or original["content_type"] != expected_type)
             except storage.InvalidUpload:
                 mismatch = True
             except storage.StorageError:

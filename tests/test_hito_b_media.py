@@ -49,6 +49,15 @@ class UploadStorageTests(TestCase):
         })
         close.assert_called_once_with(response)
 
+    def test_mov_uses_quicktime_metadata_on_the_same_private_create_only_route(self):
+        location = ENDPOINT + UPLOAD_PATH + "?uploadType=resumable&upload_id=synthetic-capability"
+        response = MagicMock(headers={"Location": location})
+        with patch.object(storage, "request", return_value=response) as request, patch.object(storage, "close"):
+            self.assertEqual(storage.start_resumable(ORIGINAL, 40, ORIGIN, "video/quicktime"), location)
+        self.assertEqual(request.call_args.kwargs["json"], {"contentType": "video/quicktime"})
+        self.assertEqual(request.call_args.kwargs["headers"]["X-Upload-Content-Type"], "video/quicktime")
+        self.assertEqual(request.call_args.kwargs["params"]["ifGenerationMatch"], "0")
+
     def test_oversized_worker_original_is_rejected_before_opening_storage(self):
         with TemporaryDirectory() as temporary, patch.object(storage, "_download_once") as download:
             target = Path(temporary) / "worker" / "input.mp4"
@@ -83,7 +92,10 @@ class UploadStorageTests(TestCase):
         with patch.object(storage, "request", return_value=response) as request, patch.object(storage, "close"):
             item = storage.beta_original_metadata(ORIGINAL)
             self.assertEqual((item["generation"], item["bytes"], item["md5"]), ("34", len(data), digest.hex()))
-            for changes in ({"generation": 34}, {"size": "0"}, {"contentEncoding": "gzip"}, {"md5Hash": "AAA="}):
+            response.json.return_value = {**metadata, "contentType": "video/quicktime"}
+            self.assertEqual(storage.beta_original_metadata(ORIGINAL), {**item, "content_type": "video/quicktime"})
+            for changes in ({"generation": 34}, {"size": "0"}, {"contentEncoding": "gzip"},
+                            {"md5Hash": "AAA="}, {"contentType": "application/octet-stream"}):
                 with self.subTest(changes=changes), self.assertRaises(storage.InvalidUpload):
                     response.json.return_value = {**metadata, **changes}
                     storage.beta_original_metadata(ORIGINAL)
@@ -113,9 +125,9 @@ class AdmissionTests(TestCase):
 
     def test_start_is_idempotent_and_pins_the_original(self):
         item = {"id": JOB, "pilot": True, "status": "awaiting_upload", "source_bytes": 2_147_483_648,
-                "upload_expires_at": 2_000_000_000}
+                "source_filename": "Toma.MOV", "upload_expires_at": 2_000_000_000}
         doc = {"payload": item, "manifest": {}}
-        original = {"name": ORIGINAL, "bytes": 2_147_483_648, "generation": "123"}
+        original = {"name": ORIGINAL, "bytes": 2_147_483_648, "generation": "123", "content_type": "video/quicktime"}
         with (
             patch.object(pilot, "get_engine"),
             patch.object(pilot.time, "time", return_value=1_000_000_000),
@@ -196,6 +208,8 @@ class PilotMediaTests(TestCase):
         with patch.object(media, "probe_media", return_value=valid) as probe:
             self.assertEqual(media.inspect_beta_media(original), valid)
             probe.assert_called_once_with(original, pilot=True)
+            probe.return_value = {**valid, "major_brand": "qt  "}
+            self.assertEqual(media.inspect_beta_media(Path("toma.MOV"))["major_brand"], "qt  ")
             boundary = {**valid, "duration_seconds": BETA_MAX_SECONDS,
                         "container_duration_seconds": BETA_MAX_SECONDS + 0.02,
                         "audio_duration_seconds": BETA_MAX_SECONDS + 0.02}
@@ -210,7 +224,9 @@ class PilotMediaTests(TestCase):
                 ({"sample_aspect_ratio": "100:1"}, "VIDEO_OUTSIDE_LIMITS"),
                 ({"sample_aspect_ratio": "1:4"}, "VIDEO_OUTSIDE_LIMITS"),
                 ({"audio_codec": "opus"}, "UNSUPPORTED_MEDIA"),
-                ({"major_brand": "qt  "}, "UNSUPPORTED_MEDIA"),
+                ({"major_brand": None}, "UNSUPPORTED_MEDIA"),
+                ({"major_brand": "qt  ", "video_codec": "hevc"}, "UNSUPPORTED_HEVC"),
+                ({"major_brand": "qt  ", "video_codec": "prores"}, "UNSUPPORTED_PRORES"),
             ):
                 with self.subTest(changes=changes), self.assertRaises(media.MediaValidationError) as rejected:
                     probe.return_value = {**valid, **changes}

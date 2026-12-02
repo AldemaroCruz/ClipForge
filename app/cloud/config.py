@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 
 BETA_MAX_BYTES = 2 * 1024 ** 3
+BETA_ORIGINAL_TYPES = {"mp4": "video/mp4", "mov": "video/quicktime"}
 BETA_MIN_SECONDS = 20
 BETA_MAX_SECONDS = 20 * 60
 BETA_AUDIO_PADDING_SECONDS = 0.15

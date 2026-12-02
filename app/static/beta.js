@@ -47,7 +47,7 @@ function betaCommittedOffset(range, size) {
   return next;
 }
 
-async function betaUploadFile(url, file, onProgress, {signal, resume}) {
+async function betaUploadFile(url, file, onProgress, {signal, resume, contentType}) {
   const location = betaUploadLocation(url);
   const maximumRequests = Math.ceil(file.size / BETA_CHUNK_BYTES) + 8;
   let offset = 0;
@@ -60,7 +60,7 @@ async function betaUploadFile(url, file, onProgress, {signal, resume}) {
     const headers = { "Content-Range": checkStatus
       ? "bytes */" + file.size
       : "bytes " + offset + "-" + (end - 1) + "/" + file.size };
-    if (!checkStatus) headers["Content-Type"] = "video/mp4";
+    if (!checkStatus) headers["Content-Type"] = contentType;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
     let response;
@@ -177,9 +177,15 @@ function betaLimitsAreValid(limits) {
 }
 
 function betaValidateFile(file, limits) {
-  if (!file || !/\.mp4$/i.test(file.name)) throw new Error("Selecciona un archivo MP4.");
-  if (file.size === 0) throw new Error("El archivo está vacío.");
-  if (file.size > limits.max_bytes) throw new Error("El video supera el máximo de " + betaFileSize(limits.max_bytes) + ".");
+  if (!file) throw new Error("Selecciona un video MP4 o MOV.");
+  const selection = /\.(mp4|mov)$/i.exec(file.name.trim());
+  if (!selection || file.name.trim().length < 5) {
+    throw new Error("Selecciona un MP4 o MOV con un nombre válido, video H.264 y audio AAC.");
+  }
+  if (file.name.trim().length > 255) throw new Error("El nombre es demasiado largo. Acórtalo y vuelve a seleccionar el archivo.");
+  if (file.size === 0) throw new Error("El archivo está vacío. Selecciona otro video.");
+  if (file.size > limits.max_bytes) throw new Error("El video supera el máximo de " + betaFileSize(limits.max_bytes) + ". Selecciona uno más pequeño.");
+  return selection[1].toLowerCase() === "mov" ? "video/quicktime" : "video/mp4";
 }
 
 function betaSafeMessage(value, fallback) {
@@ -269,6 +275,8 @@ async function initBeta() {
   const uploadProgress = element("upload-progress");
   const uploadPercent = element("upload-percent");
   const uploadStatus = element("upload-status");
+  const uploadFileName = element("upload-file-name");
+  const uploadPendingProject = element("upload-pending-project");
   const uploadBurnSubtitles = element("upload-burn-subtitles");
   const caption = suffix => element("clip-caption-" + suffix);
   const captionFields = window.ClipForgeCaptionFields;
@@ -289,6 +297,7 @@ async function initBeta() {
   let limits;
   let uploadBusy = false;
   let pendingUpload;
+  let submittedUpload;
   let job;
   let selectedId;
   let jobRequest;
@@ -694,6 +703,9 @@ async function initBeta() {
     element("job-error").textContent = job?.status === "failed"
       ? betaSafeMessage(job.pilot === true ? job.error : null, "El procesamiento falló.")
       : "";
+    if (job?.status === "failed" && submittedUpload === job.id) {
+      uploadStatus.textContent = "Carga terminada con fallo de procesamiento. " + element("job-error").textContent;
+    }
     const progress = betaClipProgress(job);
     element("project-clips").hidden = !job;
     element("project-clips-empty").hidden = Boolean(clips.length || progress);
@@ -1208,9 +1220,12 @@ async function initBeta() {
     if (pendingUpload?.id === id) {
       pendingUpload = undefined;
       uploadForm.reset();
+      uploadFileName.hidden = true;
       uploadStatus.textContent = "";
       if (!uploadBusy) uploadBurnSubtitles.disabled = false;
     }
+    if (uploadPendingProject.dataset.openProject === id) uploadPendingProject.hidden = true;
+    if (submittedUpload === id) submittedUpload = undefined;
     try {
       for (const key of ["clipforge-last-job", auth.storageKey?.()]) {
         if (key && localStorage.getItem(key) === id) localStorage.removeItem(key);
@@ -1355,18 +1370,37 @@ async function initBeta() {
   }
 
   uploadInput.addEventListener("change", () => {
+    submittedUpload = undefined;
     pendingUpload = undefined;
     uploadBurnSubtitles.disabled = false;
     uploadProgress.hidden = true;
     uploadPercent.hidden = true;
     uploadSubmit.textContent = "Subir y procesar";
+    const file = uploadInput.files[0];
+    uploadFileName.hidden = !file;
+    uploadFileName.textContent = file ? "Archivo seleccionado: " + file.name : "";
     uploadStatus.textContent = "";
     try {
-      if (uploadInput.files.length) betaValidateFile(uploadInput.files[0], limits);
+      if (file) {
+        betaValidateFile(file, limits);
+        uploadStatus.textContent = "Listo para subir. El servidor verifica el contenido al procesarlo.";
+      }
     } catch (error) {
       uploadStatus.textContent = error.message;
     }
   });
+
+  async function uploadRequest(path, options) {
+    const timeout = AbortSignal.timeout(45_000);
+    try {
+      return await json(path, {...options, signal: AbortSignal.any([timeout, session.signal])});
+    } catch (error) {
+      if (timeout.aborted && !session.signal.aborted) {
+        throw new Error("La respuesta tardó demasiado. Volvé a intentar con el mismo archivo.");
+      }
+      throw error;
+    }
+  }
 
   uploadForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -1379,9 +1413,10 @@ async function initBeta() {
     uploadPercent.hidden = true;
     uploadStatus.textContent = "";
     let attempt;
+    let failurePrefix = "";
     try {
       const file = uploadInput.files[0];
-      betaValidateFile(file, limits);
+      const contentType = betaValidateFile(file, limits);
       if (pendingUpload?.file !== file) {
         pendingUpload = {file, key: crypto.randomUUID(), burnSubtitles: uploadBurnSubtitles.checked};
       }
@@ -1391,7 +1426,8 @@ async function initBeta() {
           burn_subtitles: attempt.burnSubtitles});
         request.headers["Idempotency-Key"] = attempt.key;
         uploadStatus.textContent = "Solicitando una carga privada…";
-        const reservation = await json("/beta/uploads", request);
+        failurePrefix = "No se pudo iniciar la carga. ";
+        const reservation = await uploadRequest("/beta/uploads", request);
         if (!BETA_JOB_ID.test(reservation.id) || (attempt.id && attempt.id !== reservation.id)) {
           throw new Error("No se pudo verificar la reserva del proyecto.");
         }
@@ -1408,12 +1444,13 @@ async function initBeta() {
           : "Cargando el video. Mantené esta pestaña abierta hasta que termine.";
         uploadProgress.value = 0;
         uploadProgress.max = file.size;
+        failurePrefix = "Error durante la transferencia. ";
         await betaUploadFile(attempt.uploadUrl, file, bytes => {
           uploadProgress.value = bytes;
           uploadProgress.hidden = false;
           uploadPercent.hidden = false;
           uploadPercent.textContent = Math.floor(bytes * 100 / file.size) + " % transferido";
-        }, {signal: session.signal, resume});
+        }, {signal: session.signal, resume, contentType});
         attempt.transferred = true;
         attempt.uploadUrl = undefined;
       }
@@ -1421,20 +1458,30 @@ async function initBeta() {
       uploadProgress.hidden = true;
       uploadPercent.hidden = true;
       uploadStatus.textContent = "Confirmando el video y solicitando el procesamiento…";
-      const result = await json("/beta/uploads/" + attempt.id + "/start", auth.payload({}));
+      failurePrefix = "No se pudo confirmar la carga. ";
+      const result = await uploadRequest("/beta/uploads/" + attempt.id + "/start", auth.payload({}));
       if (result.id !== attempt.id) throw new Error("No se pudo confirmar el proyecto.");
       if (unavailableProjects.has(attempt.id)) return;
+      if (result.status === "failed") throw new Error(betaSafeMessage(result.error, "Selecciona otro archivo."));
       uploadStatus.textContent = "Video guardado. El estado del procesamiento figura en el proyecto.";
+      submittedUpload = result.id;
       pendingUpload = undefined;
+      uploadPendingProject.hidden = true;
       uploadSubmit.textContent = "Subir y procesar";
       uploadForm.reset();
+      uploadFileName.hidden = true;
       void loadProjects();
-      if (!element("workspace-library").hidden) await openJob(result.id, {write: true, focus: true});
+      if (!element("workspace-library").hidden) void openJob(result.id, {write: true, focus: true});
     } catch (error) {
       if (!session.signal.aborted && !unavailableProjects.has(attempt?.id)) {
         if (error.expiredUpload && attempt) attempt.uploadUrl = undefined;
-        uploadStatus.textContent = error.message;
-        if (attempt?.id) uploadSubmit.textContent = "Reanudar carga";
+        uploadStatus.textContent = failurePrefix + betaSafeMessage(error.message, "Vuelve a intentarlo.");
+        if (attempt?.id) {
+          uploadSubmit.textContent = attempt.transferred ? "Reintentar confirmación" : "Reanudar carga";
+          uploadPendingProject.dataset.openProject = attempt.id;
+          uploadPendingProject.href = "/?job=" + attempt.id;
+          uploadPendingProject.hidden = false;
+        }
       }
     } finally {
       uploadBusy = false;
@@ -1547,7 +1594,10 @@ async function initBeta() {
     renderProjects();
     endSelection();
     pendingUpload = undefined;
+    submittedUpload = undefined;
     uploadForm.reset();
+    uploadFileName.hidden = true;
+    uploadPendingProject.hidden = true;
     sessionStatus.hidden = false;
     sessionStatus.textContent = "Comprobando acceso…";
   });
@@ -1629,7 +1679,7 @@ async function initBeta() {
   readRoute();
   void loadProjects();
   try {
-    limits = await json("/beta/limits");
+    limits = await uploadRequest("/beta/limits");
     if (!betaLimitsAreValid(limits)) throw new Error("No se pudieron confirmar los límites de carga.");
     window.ClipForgePersonFollow?.configure(limits.person_follow_enabled);
     element("upload-limits").textContent = limits.formats.join(", ") + " con voz · hasta "

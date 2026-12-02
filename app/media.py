@@ -140,10 +140,15 @@ def inspect_beta_media(path: Path) -> dict[str, Any]:
     media = probe_media(path, pilot=True)
     validate_media(media, min_duration=BETA_MIN_SECONDS)
     names = (media.get("format_name") or "").split(",")
-    if ("mp4" not in names or media["major_brand"] in (None, "qt  ")
+    video_codec = media["video_codec"]
+    if video_codec in {"hevc", "prores"}:
+        codec = {"hevc": "HEVC (H.265)", "prores": "ProRes"}[video_codec]
+        raise MediaValidationError("UNSUPPORTED_" + video_codec.upper(),
+                                   f"{codec} no está admitido. Exporta el video como MP4 o MOV con H.264 y AAC.")
+    if ("mp4" not in names or not media["major_brand"]
             or media["video_streams"] != 1 or media["audio_streams"] != 1
-            or media["video_codec"] != "h264" or media["audio_codec"] != "aac"):
-        raise MediaValidationError("UNSUPPORTED_MEDIA", "Se requiere MP4 con una pista de video H.264 y una de audio AAC.")
+            or video_codec != "h264" or media["audio_codec"] != "aac"):
+        raise MediaValidationError("UNSUPPORTED_MEDIA", "Se requiere MP4 o MOV con una pista de video H.264 y una de audio AAC.")
     duration = media["duration_seconds"]
     padded_durations = (media["container_duration_seconds"], media["audio_duration_seconds"])
     dimensions = (media["width"], media["height"])

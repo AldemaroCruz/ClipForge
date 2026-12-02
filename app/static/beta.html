@@ -73,14 +73,16 @@
         <section id="new-job" class="panel">
           <h2 id="upload-heading" tabindex="-1">Cargar video</h2>
           <p id="upload-limits" class="muted" role="status">Consultando los límites de carga…</p>
-          <form id="upload-form" aria-describedby="upload-limits">
+          <form id="upload-form" aria-describedby="upload-limits" novalidate>
             <label for="upload-video">Video original</label>
-            <input type="file" id="upload-video" name="video" accept=".mp4,video/mp4" required disabled>
+            <input type="file" id="upload-video" name="video" accept=".mp4,.mov,video/mp4,video/quicktime" aria-describedby="upload-status" required disabled>
+            <p id="upload-file-name" class="muted" hidden></p>
             <label class="beta-check"><input type="checkbox" id="upload-burn-subtitles" checked>Incrustar subtítulos en los clips automáticos</label>
             <div class="actions"><button type="submit" id="upload-submit" disabled>Subir y procesar</button></div>
             <progress id="upload-progress" aria-label="Bytes de video guardados" hidden></progress>
             <output id="upload-percent" for="upload-video" hidden></output>
             <p id="upload-status" class="status beta-message" role="status"></p>
+            <a id="upload-pending-project" hidden>Ver proyecto de la carga pendiente</a>
           </form>
         </section>
         </div>

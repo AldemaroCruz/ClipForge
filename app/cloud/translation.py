@@ -17,7 +17,7 @@ from ..editorial import validate_range
 from ..presentation import Presentation
 from ..subtitles import plain_text, validate_cues
 from . import clip_captions, clip_package, editorial_selection, publication, repository as repo, storage
-from .config import BETA_MAX_BYTES
+from .config import BETA_MAX_BYTES, BETA_ORIGINAL_TYPES
 
 KIND = "translation_ai"
 LANGUAGES = ("es", "en")
@@ -89,7 +89,8 @@ def _language(value):
 def _source_asset(job, workspace):
     item = job["manifest"].get("input.mp4")
     expected = storage.beta_original(workspace, job["payload"]["id"])
-    if (not isinstance(item, dict) or item.get("name") != expected or item.get("content_type") != "video/mp4"
+    if (not isinstance(item, dict) or item.get("name") != expected
+            or item.get("content_type") not in BETA_ORIGINAL_TYPES.values()
             or type(item.get("bytes")) is not int or not 0 < item["bytes"] <= BETA_MAX_BYTES
             or not isinstance(item.get("generation"), str) or not re.fullmatch(r"[1-9][0-9]{0,30}", item["generation"])):
         raise HTTPException(409, "No se pudo verificar el original del proyecto.")
