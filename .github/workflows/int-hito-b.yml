@@ -1303,7 +1303,7 @@ jobs:
               case "$path" in
                 .github/workflows/int-hito-b.yml|app/static/account.html|app/static/account.js|app/static/beta.html|app/static/beta.js|app/static/beta.css|app/static/editorial.js|app/static/mvp.js|app/static/transcript.js) ;;
                 docs/BACKLOG.md|docs/UX-03.md|docs/UX-04.1.md|docs/ux03-receipts/int-desktop-zip.json|docs/ux03-receipts/int-mobile-reopen.json|docs/ux03-receipts/int-desktop-logo-audit.json) ;;
-                scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_b_browser_ui.py|scripts/int_hito_ux04_browser.py|tests/browser_hito_b_e2e.py) ;;
+                scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_b_browser_ui.py|scripts/int_hito_ux04_browser.py|tests/browser_hito_b_e2e.py|tests/test_hito_b_browser_runner.py) ;;
                 *) printf 'Outside the UX04.1 delivery scope: %s\n' "$path" >&2; exit 1 ;;
               esac
               continue
