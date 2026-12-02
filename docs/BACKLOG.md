@@ -167,7 +167,7 @@ La medición aceptada usó el mismo original, transcripción, rangos y estilo, c
 | UX04.1 | Aceptado en INT en `46783917078` | [Lateral contextual, transcripción y búsqueda](UX-04.1.md). |
 | Indicadores de actividad | Aceptados en INT en `46892722456` | Carga, procesamiento, edición, descarga y feedback de herramientas existentes. [Integración y aceptación](UX-actividad.md). |
 | Idioma de publicación | Aceptado en INT en `46901676912` | Selector completo, consentimiento y recuperación de la revisión. [Recibos](https://github.com/AldemaroCruz/ClipForge/actions/runs/46901676912/artifacts/15618647962). |
-| UX04.2 | Candidata en entrega | [Guía, matriz y reversión](UX-04.2.md). |
+| UX04.2 | Aceptado en INT en `46919040474` | [Guía, matriz y reversión](UX-04.2.md). |
 | UX04.3 | Pendiente | Rediseño de selección y descarga ZIP. |
 
 ## Primer incremento recomendado
