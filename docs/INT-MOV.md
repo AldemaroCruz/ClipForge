@@ -37,3 +37,10 @@ habitual sin llamar a OpenAI. La limpieza elimina lógicamente sólo los
 proyectos sintéticos y desactiva su cuenta. UX04.1
 `85b4bb248f9cfd4672dc328733dce050ad624ff1` es la base de reversión.
 [Recibo de UX04.1](https://github.com/AldemaroCruz/ClipForge/actions/runs/46783917078/artifacts/15560003038)
+
+Bandit detectó que la revisión de `app/media.py` apuntaba al hash anterior.
+Los informes nativos de UX04.1 y de la primera candidata contienen los
+mismos hallazgos, con las mismas líneas y el mismo contexto. Se actualizaron
+los dos hashes de fuente que vinculan los hallazgos B404 y B603 a ese archivo.
+El binario verificado, sus argumentos, los protocolos y el límite de
+tiempo conservan su revisión previa. [Informe del bloqueo](https://github.com/AldemaroCruz/ClipForge/actions/runs/46797606380/artifacts/15565835219)

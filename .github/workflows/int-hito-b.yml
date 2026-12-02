@@ -1316,7 +1316,7 @@ jobs:
               case "$path" in
                 .github/workflows/int-hito-b.yml|app/static/beta.html|app/static/beta.js|app/media.py) ;;
                 app/cloud/config.py|app/cloud/pilot.py|app/cloud/repository.py|app/cloud/router.py|app/cloud/storage.py|app/cloud/translation.py) ;;
-                docs/INT-MOV.md|scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_mov_browser.py) ;;
+                config/int-hito-b-bandit-review.json|docs/INT-MOV.md|scripts/deploy_int_beta.sh|scripts/int_hito_b_browser.py|scripts/int_hito_mov_browser.py) ;;
                 tests/browser_hito_b_e2e.py|tests/test_hito_b_media.py|tests/test_hito_b_manual.py) ;;
                 *) printf 'Outside the MOV delivery scope: %s\n' "$path" >&2; exit 1 ;;
               esac
