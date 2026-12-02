@@ -301,12 +301,16 @@ jobs:
           cp "$CI_CONTEXT/requirements-int-demo.lock" "$runtime/web.lock"
           grep -E '^(requests|certifi|charset-normalizer|urllib3|python-multipart|pillow)==' "$CI_CONTEXT/requirements-int.lock" >> "$runtime/web.lock"
           grep -Ev '^(psycopg-binary|pillow)==' "$CI_CONTEXT/requirements-int.lock" > "$runtime/worker.lock"
+          # Mirror the frozen package URLs into the official archive snapshot.
+          apt_snapshot=https://snapshot.ubuntu.com/ubuntu/20261201T230000Z
+          printf '%s\n' "$apt_snapshot" > "$CI_REPORTS/apt-snapshot.txt"
           cat "$runtime"/requirements-int-{demo,beta}-apt.tsv |
             while IFS=$'\t' read -r package version arch digest url; do
               [[ -n "$package" && -n "$version" && -n "$arch" && "$digest" =~ ^[a-f0-9]{64}$ ]]
               [[ "$url" =~ ^https://archive\.ubuntu\.com/ubuntu/pool/ ]]
               download="$runtime/debs/${url##*/}"
-              curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$download" "$url"
+              path="${url#https://archive.ubuntu.com/ubuntu/}"
+              curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$download" "$apt_snapshot/$path"
               printf '%s  %s\n' "$digest" "$download" | sha256sum --check
             done
           for target in web worker; do
