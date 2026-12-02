@@ -151,6 +151,8 @@
     }));
   }
 
+  const activity = window.ClipForgeActivity;
+
   function showSuggestion(state, item) {
     clearTimeout(state.timer);
     state.suggestion = item;
@@ -173,12 +175,12 @@
       el("use-hashtags").hidden = !item.hashtags.length;
     }
     if (pending.has(item?.status)) {
-      el("ai-status").textContent = "Preparando sugerencias. Podés editar o guardar tus propios textos.";
+      activity.show(el("ai-status"), "Preparando sugerencias. Podés editar o guardar tus propios textos.", "ai");
       state.timer = setTimeout(() => void poll(state), 3000);
     } else if (item?.status === "failed") {
-      el("ai-status").textContent = item.error || "No se completaron las sugerencias. Podés seguir editando los textos.";
+      activity.show(el("ai-status"), item.error || "No se completaron las sugerencias. Podés seguir editando los textos.");
     } else {
-      el("ai-status").textContent = completed ? "Sugerencias disponibles." : "";
+      activity.show(el("ai-status"), completed ? "Sugerencias disponibles." : "");
     }
     updateControls(state);
   }
@@ -201,7 +203,8 @@
       if (current(state)) showSuggestion(state, record.suggestion);
     } catch (error) {
       if (!current(state)) return;
-      el("ai-status").textContent = error.message;
+      const known = pending.has(state.suggestion?.status) ? " El último estado conocido es sugerencias en preparación." : "";
+      activity.show(el("ai-status"), "No se pudieron actualizar las sugerencias." + known + " " + error.message);
       if (!error.status || error.status >= 500) state.timer = setTimeout(() => void poll(state), 6000);
     }
   }
@@ -248,7 +251,8 @@
     const snapshot = JSON.stringify(values);
     state.saving = true;
     updateControls(state);
-    el("status").textContent = "Guardando textos.";
+    activity.mark(el("save"), "ring");
+    activity.show(el("status"), "Guardando textos.");
     try {
       const saved = await send();
       if (!current(state)) return;
@@ -258,12 +262,15 @@
         description: saved.description, hashtags: saved.hashtags});
       if (!changed) state.suggestionId = saved.suggestion_id;
       showSaved(state, saved);
-      el("status").replaceChildren();
+      activity.show(el("status"), "Textos guardados.");
     } catch (error) {
       if (current(state)) el("status").textContent = error.message;
     } finally {
       state.saving = false;
-      if (current(state)) updateControls(state);
+      if (current(state)) {
+        activity.mark(el("save"));
+        updateControls(state);
+      }
     }
   }
 
@@ -289,7 +296,7 @@
     resetReview(state);
     state.reviewing = true;
     updateControls(state);
-    el("ai-status").textContent = "Preparando el texto para que lo revises.";
+    activity.show(el("ai-status"), "Preparando el texto para que lo revises.", "ring");
     try {
       const result = await request(state, "/preview", {body: parameters});
       if (!current(state) || JSON.stringify(parameters) !== JSON.stringify(reviewParameters(state))) return;
@@ -303,9 +310,9 @@
         ? result.payload_text : JSON.stringify(result.payload_text, null, 2);
       el("system-instructions").textContent = result.system_instructions || "";
       el("consent-panel").hidden = false;
-      el("ai-status").replaceChildren();
+      activity.show(el("ai-status"), "");
     } catch (error) {
-      if (current(state)) el("ai-status").textContent = error.message;
+      if (current(state)) activity.show(el("ai-status"), error.message);
     } finally {
       state.reviewing = false;
       if (current(state)) updateControls(state);
@@ -318,17 +325,18 @@
     const preview = state.preview;
     state.sending = true;
     updateControls(state);
-    el("ai-status").textContent = "Solicitando sugerencias.";
     try {
-      const item = await request(state, "/suggestions", {body: {...preview.parameters,
+      const sending = request(state, "/suggestions", {body: {...preview.parameters,
         preview_token: preview.token, request_id: preview.id, consent: true, new_attempt: preview.newAttempt}});
+      activity.show(el("ai-status"), "Solicitando sugerencias.", "ai");
+      const item = await sending;
       if (!current(state)) return;
       resetReview(state);
       showSuggestion(state, item);
     } catch (error) {
       if (!current(state)) return;
       if (error.status === 409) resetReview(state);
-      el("ai-status").textContent = error.message;
+      activity.show(el("ai-status"), error.message);
     } finally {
       state.sending = false;
       if (current(state)) updateControls(state);
@@ -362,7 +370,7 @@
     if (!view) return;
     if (event.target === el("language") || event.target === el("instructions")) {
       resetReview(view);
-      if (!pending.has(view.suggestion?.status)) el("ai-status").textContent = "";
+      if (!pending.has(view.suggestion?.status)) activity.show(el("ai-status"), "");
     }
     updateControls(view);
   });

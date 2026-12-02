@@ -72,8 +72,10 @@
     return view === state && details.open;
   }
 
-  function status(state, text, id = "status") {
-    if (visible(state)) el(id).textContent = text;
+  const activity = window.ClipForgeActivity;
+
+  function status(state, text, id = "status", kind) {
+    if (visible(state)) activity.show(el(id), text, kind);
   }
 
   function clearTimers(state) {
@@ -239,7 +241,7 @@
     resetConsent();
     state.selectionBusy = true;
     selectionControls(state);
-    status(state, "Preparando la revisión.");
+    status(state, "Preparando la revisión.", "status", "ring");
     try {
       const result = await request(state, "/selections/preview", auth.payload({
         mode: "llm", topic, instructions, max_clips: Number(el("max-clips").value), min_seconds: 20, max_seconds: 60,
@@ -273,12 +275,13 @@
     const preview = state.preview;
     state.selectionBusy = true;
     selectionControls(state);
-    status(state, "Solicitando propuestas.");
     try {
-      const item = await request(state, "/selections", auth.payload({
+      const sending = request(state, "/selections", auth.payload({
         ...preview.spec, preview_token: preview.token, request_id: preview.id, consent: true,
         ...(preview.retryOf ? {retry_of: preview.retryOf} : {}),
       }));
+      status(state, "Solicitando propuestas.", "status", "ai");
+      const item = await sending;
       if (!visible(state) || !state.canSearch) return;
       resetConsent();
       state.runId = item.id;
@@ -336,7 +339,7 @@
     } catch (error) {
       if (visible(state) && sequence === state.runSequence) {
         el("older-runs").disabled = false;
-        status(state, error.message + " Usa «Actualizar análisis» para recuperar el estado.");
+        status(state, "No se pudo actualizar el análisis. Usa «Actualizar análisis» para recuperar el estado. " + error.message);
       }
     }
   }
@@ -372,14 +375,16 @@
       } else if (item.status === "failed") {
         status(state, "El análisis no se completó. Revisá el detalle del error.");
       } else {
-        status(state, "Análisis en curso. Puedes retomarlo desde este trabajo.");
+        status(state, "Análisis en curso. Puedes retomarlo desde este trabajo.", "status", active(item.status) ? "ai" : undefined);
       }
       if (state.analysisActive || active(item.status)) {
         state.runTimer = setTimeout(() => loadRuns(state), 2500);
       }
       return item;
     } catch (error) {
-      status(state, error.message + " Usa «Actualizar análisis» para recuperar el estado.");
+      if (sequence === state.runSequence && runId === state.runId) {
+        status(state, "No se pudo actualizar el análisis. Usa «Actualizar análisis» para recuperar el estado. " + error.message);
+      }
     }
   }
 
@@ -553,14 +558,20 @@
     return label + " " + format + " · " + width + " × " + height;
   }
 
-  async function openFormat(id, sourceId, revision) {
+  async function openFormat(id, sourceId, revision, control) {
     if (view?.id !== id || !idPattern.test(sourceId) || !Number.isSafeInteger(revision) || revision < 1) return;
+    if (view.draftBusy) return;
     try {
-      const opened = await openNewDraft(id, state =>
-        request(state, "/exports/" + sourceId + "/format-draft", auth.payload({revision})));
+      const opened = await openNewDraft(id, state => {
+        activity.mark(control, "ring");
+        status(state, "Preparando el cambio de formato…", "draft-status");
+        return request(state, "/exports/" + sourceId + "/format-draft", auth.payload({revision}));
+      });
       if (opened) el("format").focus({preventScroll: true});
     } catch {
       // The editor reports the request error in its status region.
+    } finally {
+      activity.mark(control);
     }
   }
 
@@ -569,7 +580,7 @@
     const revision = Number(rawRevision);
     if (view?.id !== id || item.status !== "completed" || kind !== "export" || sourceId !== item.id || !idPattern.test(sourceId)
       || !Number.isSafeInteger(revision) || revision < 1) return null;
-    const action = button("Cambiar formato", () => void openFormat(id, sourceId, revision));
+    const action = button("Cambiar formato", () => void openFormat(id, sourceId, revision, action));
     action.dataset.changeFormat = item.id;
     return action;
   }
@@ -1465,7 +1476,7 @@
     delete result.dataset.mode;
     el("framing-original").width = 0;
     el("framing-original").height = 0;
-    el("framing-status").textContent = "";
+    activity.show(el("framing-status"), "");
     el("framing-preview").disabled = false;
   }
 
@@ -1514,14 +1525,14 @@
     if (Number.isFinite(frame) && frame >= start && frame < range.end && captionClock(state, frame) !== null && !source.seeking
         && source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       showFramingFrame(source, frame);
-      el("framing-status").textContent = "";
+      activity.show(el("framing-status"), "");
       return;
     }
 
     const capture = new AbortController();
     framingCapture = capture;
     el("framing-preview").disabled = true;
-    el("framing-status").textContent = "Cargando un fotograma del original.";
+    activity.show(el("framing-status"), "Cargando un fotograma del original.", "video");
     const video = node("video");
     video.preload = "auto";
     video.muted = true;
@@ -1530,10 +1541,10 @@
       await waitForFrame(video, sourcePath(state), start, capture.signal);
       if (framingCapture === capture && visible(state)) {
         showFramingFrame(video, video.currentTime);
-        el("framing-status").textContent = "";
+        activity.show(el("framing-status"), "");
       }
     } catch (error) {
-      if (framingCapture === capture && visible(state)) el("framing-status").textContent = error.message;
+      if (framingCapture === capture && visible(state)) activity.show(el("framing-status"), error.message);
     } finally {
       clearTimeout(timer);
       capture.abort();
@@ -1701,7 +1712,9 @@
     const state = view;
     if (!state?.draft || state.draftBusy || !draftLogos.reportValidity() || !el("draft-form").reportValidity()) return;
     setDraftBusy(state, true);
-    status(state, "", "draft-status");
+    const control = el(action === "preview" ? "range-preview" : action === "range" ? "apply-range" : action);
+    activity.mark(control, "ring");
+    status(state, action === "save" ? "Guardando cambios…" : "", "draft-status");
     if (action === "save" || action === "export") {
       updateDraftRevision(action === "export" && formMatches(state.draft)
         ? "Preparando exportación" : "Guardando borrador");
@@ -1721,6 +1734,7 @@
         return;
       }
       if (!formMatches(state.draft)) {
+        status(state, "Guardando cambios…", "draft-status");
         const options = auth.payload({...draftPayload(state.draft, range), revision: state.draft.revision});
         options.method = "PUT";
         const item = await request(state, "/drafts/" + state.draft.id, options);
@@ -1736,6 +1750,7 @@
       }
       const item = state.draft;
       updateDraftRevision("Preparando exportación de la revisión " + item.revision);
+      status(state, "Preparando tu exportación…", "draft-status", "video");
       const options = auth.payload({revision: item.revision});
       options.headers["Idempotency-Key"] = "approved-" + item.id + "-" + item.revision;
       const exported = await request(state, "/drafts/" + item.id + "/exports", options);
@@ -1751,6 +1766,7 @@
       if (view === state && (action === "save" || action === "export")) updateDraftRevision(
         formMatches(state.draft) && action === "export" ? "Error al solicitar exportación" : "Error al guardar");
     } finally {
+      activity.mark(control);
       setDraftBusy(state, false);
     }
   }
@@ -1868,16 +1884,21 @@
       const message = item.status === "failed" ? (item.error || "La exportación falló.")
         : item.status === "queued" && item.after_process === true ? "Exportación en cola · espera el turno de este trabajo."
         : item.status === "queued" ? "Exportación en cola." : "Generando clip.";
-      card.append(node("p", message, "status"));
+      const label = item.format_origin && active(item.status) ? "Cambio de formato · " + message : message;
+      const progress = node("p", label, "status");
+      activity.mark(progress, item.status === "queued" ? "clock" : active(item.status) ? "video" : undefined);
+      card.append(progress);
     }
     return card;
   }
 
   async function loadExports(state) {
     clearTimeout(state.exportTimer);
+    const observation = state.exportObservation = (state.exportObservation || 0) + 1;
     try {
       const result = await request(state, "/exports");
-      if (!visible(state)) return;
+      if (!visible(state) || observation !== state.exportObservation) return;
+      el("exports").removeAttribute("data-status-stale");
       const exports = result.exports.filter(item => idPattern.test(item.id)
         && (item.person_follow_origin || item.format_origin || (!window.ClipForgeAudioReview?.isManualVariant(item)
           && (idPattern.test(item.draft_id) || ((item.pause_origin || item.audio_origin) && item.status === "completed")))));
@@ -1892,7 +1913,9 @@
         state.exportTimer = setTimeout(() => loadExports(state), 3000);
       }
     } catch (error) {
-      status(state, error.message, "draft-status");
+      if (!visible(state) || observation !== state.exportObservation) return;
+      el("exports").setAttribute("data-status-stale", "");
+      status(state, "No se pudieron actualizar las exportaciones. Se muestran los últimos estados conocidos. " + error.message, "draft-status");
     }
   }
 

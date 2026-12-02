@@ -79,7 +79,7 @@
     noise.checked = false;
     el("workspace").hidden = true;
     el("playback-status").textContent = "";
-    el("status").textContent = "Cargando la variante fuente.";
+    activity.show(el("status"), "Cargando la variante fuente.");
     dialog.showModal();
     try {
       const params = new URLSearchParams({source_id: source.id, revision: source.revision});
@@ -149,8 +149,11 @@
     return edit.preview_url === expected ? expected : "";
   }
 
+  const activity = window.ClipForgeActivity;
+
   function statusText(state, edit) {
     if (state.error) return state.error;
+    if (state.busy) return state.busy === "approve" ? "Guardando la variante…" : "Solicitando la comparación de audio…";
     if (edit?.status === "queued") return "En espera de procesamiento.";
     if (edit?.status === "running") return edit.stage === "analyzing" ? "Analizando audio." : "Preparando comparación.";
     if (edit?.status === "failed") return edit.error || "No se pudo preparar la comparación.";
@@ -174,7 +177,8 @@
         players.original.currentTime = state.position;
       }
     }
-    el("status").textContent = statusText(state, edit);
+    activity.show(el("status"), statusText(state, edit), state.error ? undefined
+      : state.busy === "approve" ? "ring" : state.busy || pending(edit) ? "audio" : undefined);
     level.disabled = noise.disabled = state.busy || pending(edit);
     el("prepare").disabled = level.disabled || edit?.status === "completed";
     el("prepare").textContent = edit?.status === "failed" ? "Reintentar preparación" : "Preparar comparación";
@@ -197,7 +201,7 @@
       } catch (error) {
         if (!current(state) || state.edit !== edit) return;
         if ([401, 403, 404, 410].includes(error.status)) state.edit = null;
-        state.error = error.message;
+        state.error = "No se pudo actualizar la comparación. " + (state.edit ? "Se muestra el último estado conocido. " : "") + error.message;
       }
       update(state);
     }, state.error ? 4400 : 2200);
@@ -208,7 +212,7 @@
     if (!state?.source || el(action).disabled) return;
     const retry = action === "prepare" && matchingEdit(state)?.status === "failed";
     state.error = "";
-    state.busy = true;
+    state.busy = action;
     update(state);
     try {
       const edit = action === "prepare" ? await request(state, "", {

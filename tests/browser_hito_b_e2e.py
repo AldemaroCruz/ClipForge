@@ -32,7 +32,7 @@ LOGO_PNG = base64.b64decode(
 FONT = "DejaVu Sans Bold"
 CHUNK = 8 * 1024 * 1024
 MAX_SIZE = 2 * CHUNK
-CSP = "default-src 'self'; connect-src 'self' https://storage.googleapis.com; media-src 'self'"
+CSP = "default-src 'self'; connect-src 'self' https://storage.googleapis.com; media-src 'self'; img-src 'self' data:"
 
 # Three generated 128×72 frames at 5 fps, six RGB bands (red through cyan) encoded with
 # FFmpeg VP8. Inline fixture keeps real Chromium decoding independent of host encoders.
@@ -82,7 +82,9 @@ class BrowserHitoBTest(unittest.TestCase):
                       "saved_style": None, "framing_source": None, "source_reads": 0,
                       "zip_requests": [], "zip_stale": False, "logo": None, "logo_versions": {},
                       "clip_plan": None, "clip_retries": []}
-        self.context = self.browser.new_context(service_workers="block")
+        recording = os.environ.get("CLIPFORGE_ACTIVITY_CAPTURES") if self._testMethodName.startswith("test_activity_") else None
+        self.context = self.browser.new_context(service_workers="block", record_video_dir=recording,
+                                                viewport={"width": 1280, "height": 800})
         self.addCleanup(self.context.close)
         self.context.route("**/*", self.handle)
         self.page = self.context.new_page()
@@ -99,7 +101,7 @@ class BrowserHitoBTest(unittest.TestCase):
             return
         self.assertEqual(ORIGIN, f"{parsed.scheme}://{parsed.netloc}")
         path = parsed.path
-        assets = {"beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
+        assets = {"activity.js": "text/javascript", "beta.js": "text/javascript", "auth.js": "text/javascript", "logos.js": "text/javascript",
                   "mvp.js": "text/javascript", "editorial.js": "text/javascript", "mvp.css": "text/css",
                   "beta.css": "text/css", "account.css": "text/css", "account.js": "text/javascript", "transcript.js": "text/javascript",
                   "publication.js": "text/javascript", "translation.js": "text/javascript", "pauses.js": "text/javascript",
@@ -709,7 +711,12 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(cue).to_be_hidden()
         self.editor_tool("clip-caption-form", "captions")
         expect(cue).to_have_value("Texto persistido del recorte.")
+        held_save = []
+        self.page.route(f"**/jobs/{JOB}/clips/{CLIP}/captions", lambda route: held_save.append(route), times=1)
         self.page.get_by_role("button", name="Guardar borrador", exact=True).click()
+        expect(self.page.locator("#clip-caption-save-draft")).to_have_attribute("data-activity", "ring")
+        self.handle(held_save.pop())
+        expect(self.page.locator("#clip-caption-save-draft[data-activity]")).to_have_count(0)
         expect(self.page.locator("#clip-caption-revision")).to_have_text("Borrador guardado · Revisión guardada 4")
         self.assertEqual([False], [update.get("render", True) for update in self.state["caption_updates"]])
         self.page.reload()
@@ -759,6 +766,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.page.goto(ORIGIN + "/?job=" + JOB)
         self.until_text("#job-status", "Preparando clips · 0 de 3 clips disponibles")
+        expect(self.page.locator('[data-clip-status="pending"] [data-activity="video"]')).to_have_count(3)
         expect(self.page.locator("#clip-list video")).to_have_count(0)
         self.state["clip_plan"][CLIP] = "available"
         self.until_text("#job-status", "1 de 3 clips disponibles; preparando los restantes")
@@ -867,6 +875,146 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
+    def test_activity_library_queue_connection_and_reduced_motion(self):
+        self.state.update(status="queued", other_project=True)
+        held = []
+        self.page.route("**/projects?*", lambda route: held.append(route), times=2)
+        self.page.goto(ORIGIN + "/")
+        placeholders = self.page.locator("#project-placeholders")
+        expect(placeholders).to_be_visible()
+        self.assertEqual("activity-shimmer", placeholders.locator("li").first.evaluate(
+            "node => getComputedStyle(node).animationName"))
+        self.capture_activity("library-desktop")
+        self.handle(held.pop())
+
+        project = self.page.get_by_role("link", name="Video de prueba")
+        project.evaluate("node => window.projectLink = node")
+        self.page.locator("#refresh-projects").click()
+        expect(self.page.locator("#project-list")).to_have_attribute("aria-busy", "true")
+        expect(placeholders).to_be_hidden()
+        self.assertTrue(project.evaluate("node => node === window.projectLink"))
+        self.handle(held.pop())
+        project.focus()
+        self.page.keyboard.press("Enter")
+        queue = self.page.locator("#job-status")
+        expect(queue).to_have_attribute("data-activity", "clock")
+        expect(queue).to_have_text("Esperando para procesar…")
+        expect(self.page.locator("#upload-progress")).to_be_hidden()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.capture_activity("queue-mobile")
+        self.page.emulate_media(reduced_motion="reduce")
+        self.assertEqual("none", queue.evaluate("node => getComputedStyle(node, '::before').animationName"))
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.capture_activity("queue-reduced-motion")
+        self.page.emulate_media(reduced_motion="no-preference")
+
+        self.state["project_read_status"] = 503
+        refresh = self.page.locator("#refresh-job")
+        refresh.focus()
+        self.page.keyboard.press("Enter")
+        self.until_text("#job-connection", "último estado conocido")
+        expect(queue).to_have_text("Esperando para procesar…")
+        expect(self.page.locator("#job-error")).to_be_empty()
+        expect(refresh).to_be_focused()
+        self.assertEqual("none", queue.evaluate("node => getComputedStyle(node, '::before').animationName"))
+        self.capture_activity("connection-mobile")
+
+        self.state.pop("project_read_status")
+        self.state["status"] = "transcribing"
+        self.page.keyboard.press("Enter")
+        expect(queue).to_have_attribute("data-activity", "audio")
+        expect(self.page.locator("#job-connection")).to_be_empty()
+        self.state["status"] = "completed"
+        self.page.keyboard.press("Enter")
+        self.until_text("#job-status", "Completado")
+        expect(self.page.locator("#job-status[data-activity]")).to_have_count(0)
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_activity_upload_uses_confirmed_bytes_and_keeps_retry_identity(self):
+        held = []
+        size = CHUNK + 1024
+
+        def hold_transfer(route):
+            if route.request.method == "PUT" and route.request.headers["content-range"].startswith(f"bytes {CHUNK}-") and not held:
+                held.append(route)
+            else:
+                route.fallback()
+
+        self.page.route(GCS, hold_transfer)
+        confirmation = []
+        self.page.route("**/beta/uploads/*/start", lambda route: confirmation.append(route), times=1)
+        self.state["fail_confirmation"] = True
+        self.page.goto(ORIGIN + "/")
+        self.until_text("#upload-limits", "MP4 y MOV")
+        self.page.locator("#upload-video").set_input_files(
+            {"name": "prueba.MOV", "mimeType": "video/quicktime", "buffer": bytes(size)})
+        self.page.locator("#upload-submit").click()
+        transfer = self.page.locator("#upload-progress")
+        expect(transfer).to_be_visible()
+        expect(transfer).to_have_attribute("value", str(CHUNK))
+        expect(transfer).to_have_attribute("max", str(size))
+        self.until_text("#upload-percent", "99 % transferido")
+        self.assertEqual("P", self.page.locator("#upload-percent").evaluate("node => node.tagName"))
+        self.capture_activity("transfer-desktop")
+        self.page.get_by_role("link", name="Estilos y logos", exact=True).click()
+        self.page.locator("#workspace-nav").get_by_role("link", name="Proyectos", exact=True).click()
+        expect(transfer).to_have_attribute("value", str(CHUNK))
+
+        self.handle_gcs(held[0])
+        self.until_text("#upload-status", "Confirmando el video")
+        expect(transfer).to_be_hidden()
+        expect(self.page.locator("#upload-status")).to_have_attribute("data-activity", "ring")
+        self.capture_activity("confirm-desktop")
+        self.handle(confirmation.pop())
+        self.until_text("#upload-status", "No se pudo confirmar la carga")
+        expect(self.page.locator("#upload-status[data-activity]")).to_have_count(0)
+        self.page.get_by_role("button", name="Reintentar confirmación").click()
+        self.until_text("#job-status", "Esperando para procesar…")
+        self.assertEqual(1, len(self.state["reservations"]))
+        self.assertEqual(4, len(self.state["puts"]))
+        self.assertEqual(2, len(self.state["starts"]))
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def test_activity_late_list_preserves_newer_status_and_deleted_projects(self):
+        self.state.update(status="queued", other_project=True)
+        self.page.goto(ORIGIN + "/?job=" + JOB)
+        self.until_text("#job-status", "Esperando para procesar")
+        self.until_text("#project-list", "Video de prueba")
+        held = []
+        self.page.route("**/projects?*", lambda route: held.append(route), times=1)
+        self.page.locator("#workspace-nav").get_by_role("link", name="Proyectos", exact=True).click()
+        with self.page.expect_request("**/projects?*"):
+            self.page.locator("#refresh-projects").click()
+        stale = {"projects": [{"id": JOB, "status": "queued", "title": "Video de prueba"},
+                              {"id": OTHER_JOB, "status": "completed", "title": "Otro video"}], "has_more": False}
+        self.state["status"] = "completed"
+        self.page.get_by_role("link", name="Video de prueba").click()
+        self.until_text("#job-status", "Completado")
+        held.pop().fulfill(json=stale)
+        expect(self.page.locator("#project-list[aria-busy]")).to_have_count(0)
+        expect(self.page.locator(f'[data-project-id="{JOB}"] p')).to_have_text("Completado")
+
+        pending_detail = []
+        self.page.route(f"**/jobs/{JOB}", lambda route: pending_detail.append(route), times=1)
+        with self.page.expect_request(f"**/jobs/{JOB}"):
+            self.page.locator("#refresh-job").click()
+        self.page.locator("#delete-project").click()
+        self.page.locator("#project-delete-confirm").click()
+        self.page.get_by_text("Proyecto eliminado de tu cuenta", exact=True).wait_for()
+        pending_detail.pop().fulfill(json={"id": JOB, "status": "completed", "clips": []})
+        expect(self.page.locator("#workspace-detail")).to_be_hidden()
+        expect(self.page.get_by_role("link", name="Video de prueba")).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Otro video")).to_be_visible()
+        self.assertEqual([], self.errors)
+        self.assertEqual([], self.state["unexpected"])
+
+    def capture_activity(self, name):
+        folder = os.environ.get("CLIPFORGE_ACTIVITY_CAPTURES")
+        if folder:
+            self.page.screenshot(path=Path(folder) / (name + ".png"))
+
     def test_creator_resumable_upload_reactivation_and_reload(self):
         self.page.goto(ORIGIN + "/")
         self.until_text("#upload-limits", "16 MiB")
@@ -884,7 +1032,7 @@ class BrowserHitoBTest(unittest.TestCase):
         field.set_input_files({"name": "valido.mp4", "mimeType": "video/mp4", "buffer": bytes(size)})
         self.page.locator("#upload-submit").click()
         self.until_text("#upload-status", "Video guardado")
-        self.until_text("#job-status", "Pendiente")
+        self.until_text("#job-status", "Esperando para procesar")
         self.assertEqual([("PUT", "bytes 0-" + str(CHUNK - 1) + "/" + str(size), False),
                           ("PUT", "bytes " + str(CHUNK) + "-" + str(size - 1) + "/" + str(size), False),
                           ("PUT", "bytes */" + str(size), False),
@@ -922,7 +1070,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.locator("#upload-submit").click()
         self.until_text("#upload-status", "se interrumpió")
         self.page.get_by_role("button", name="Reanudar carga").click()
-        self.until_text("#job-status", "Pendiente")
+        self.until_text("#job-status", "Esperando para procesar")
         self.assertEqual(1, len(self.state["reservations"]))
         self.assertEqual(1, len(self.state["starts"]))
         self.assertEqual([f"bytes */{size}", f"bytes {CHUNK}-{size - 1}/{size}"],
@@ -958,7 +1106,7 @@ class BrowserHitoBTest(unittest.TestCase):
                 self.until_text("#upload-status", "No se pudo confirmar la carga")
                 expect(self.page.locator("#upload-pending-project")).to_be_visible()
                 self.page.get_by_role("button", name="Reintentar confirmación").click()
-                self.until_text("#job-status", "Pendiente")
+                self.until_text("#job-status", "Esperando para procesar")
                 self.assertEqual(["video/quicktime"], self.state["upload_mimes"])
                 self.assertEqual(1, len(self.state["reservations"]))
                 self.assertEqual(2, len(self.state["starts"]))

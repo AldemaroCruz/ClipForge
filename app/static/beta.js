@@ -6,7 +6,7 @@ const BETA_CHUNK_BYTES = 8 * 1024 * 1024;
 const BETA_PAGE_SIZE = 12;
 const BETA_STATUS = {
   awaiting_upload: "Carga pendiente",
-  queued: "Pendiente",
+  queued: "Esperando para procesar…",
   validating: "Procesando · validando el video",
   transcribing: "Procesando · transcribiendo la voz",
   rendering: "Preparando clips",
@@ -47,7 +47,7 @@ function betaCommittedOffset(range, size) {
   return next;
 }
 
-async function betaUploadFile(url, file, onProgress, {signal, resume, contentType}) {
+async function betaUploadFile(url, file, onProgress, {signal, resume, contentType, onStage}) {
   const location = betaUploadLocation(url);
   const maximumRequests = Math.ceil(file.size / BETA_CHUNK_BYTES) + 8;
   let offset = 0;
@@ -56,6 +56,7 @@ async function betaUploadFile(url, file, onProgress, {signal, resume, contentTyp
   let stalled = 0;
   for (let attempt = 0; attempt < maximumRequests; attempt += 1) {
     signal.throwIfAborted();
+    onStage(checkStatus ? "resume" : "transferring");
     const end = Math.min(offset + BETA_CHUNK_BYTES, file.size);
     const headers = { "Content-Range": checkStatus
       ? "bytes */" + file.size
@@ -85,6 +86,7 @@ async function betaUploadFile(url, file, onProgress, {signal, resume, contentTyp
       failures += 1;
       if (failures > 2) throw new Error("La carga se interrumpió. Mantén el archivo seleccionado y vuelve a pulsar «Subir y procesar».");
       checkStatus = true;
+      onStage("resume");
       await new Promise(resolve => setTimeout(resolve, 350 * failures));
       continue;
     }
@@ -136,6 +138,16 @@ function betaStatus(status, leaseExpired = false) {
   return Object.hasOwn(BETA_STATUS, status) ? BETA_STATUS[status] : "Estado pendiente de confirmar";
 }
 
+function betaJobActivity(project) {
+  if (!project) return "ring";
+  if (project.lease_expired || ["complete", "partial"].includes(project.clip_progress?.outcome)) return;
+  return {queued: "clock", validating: "video", transcribing: "audio", rendering: "video"}[project.status];
+}
+
+function betaCaptionActivity(data) {
+  return ["queued", "rendering"].includes(data?.status) ? "video" : undefined;
+}
+
 function betaClipProgress(project) {
   const progress = project?.clip_progress;
   if (!Number.isSafeInteger(progress?.total) || progress.total < 1
@@ -147,7 +159,7 @@ function betaClipProgress(project) {
     return "Procesamiento finalizado · " + count + errors;
   }
   if (project.lease_expired === true) return count + " · verificando el intento de procesamiento" + errors;
-  if (project.status === "queued") return count + " · esperando turno para continuar" + errors;
+  if (project.status === "queued") return betaStatus(project.status) + " · " + count + errors;
   if (!progress.pending) return count + " · finalizando el procesamiento" + errors;
   return (progress.available ? count + "; preparando los restantes" : "Preparando clips · " + count) + errors;
 }
@@ -269,6 +281,8 @@ async function initBeta() {
     signal.throwIfAborted();
     return result;
   };
+  const activity = window.ClipForgeActivity;
+  const jobConnection = element("job-connection");
   const uploadForm = element("upload-form");
   const uploadInput = element("upload-video");
   const uploadSubmit = element("upload-submit");
@@ -305,6 +319,9 @@ async function initBeta() {
   let projects = [];
   let projectsRequest;
   let projectsOffset = 0;
+  let projectsLoaded = false;
+  let detailObservation = 0;
+  const detailStatuses = new Map();
   let captionView;
   let deleteTarget;
   let deleteBusy = false;
@@ -458,7 +475,7 @@ async function initBeta() {
       link.textContent = project.title || "Video " + project.id.slice(0, 8);
       if (selectedId === project.id) link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
-      item.lastElementChild.textContent = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
+      activity.show(item.lastElementChild, betaClipProgress(project) || betaStatus(project.status, project.lease_expired), betaJobActivity(project));
       next.push(item);
     }
     for (const item of current.values()) item.remove();
@@ -475,6 +492,9 @@ async function initBeta() {
     const status = element("projects-status");
     const more = element("more-projects");
     const list = element("project-list");
+    const placeholders = element("project-placeholders");
+    const observation = detailObservation;
+    placeholders.hidden = projectsLoaded || projects.length > 0;
     list.setAttribute("aria-busy", "true");
     status.textContent = append ? "Consultando más proyectos…" : "Consultando tus proyectos…";
     status.dataset.state = "loading";
@@ -485,6 +505,11 @@ async function initBeta() {
       if (request.signal.aborted) return;
       const loaded = new Set(append ? projects.map(project => project.id) : []);
       const incoming = data.projects.filter(project => !unavailableProjects.has(project.id) && !loaded.has(project.id));
+      for (const row of incoming) {
+        const detail = detailStatuses.get(row.id);
+        if (detail?.observation > observation) syncProjectStatus(row, detail);
+      }
+      projectsLoaded = true;
       projects = append ? [...projects, ...incoming] : incoming;
       projectsOffset = offset + data.projects.length;
       renderProjects();
@@ -501,11 +526,13 @@ async function initBeta() {
           more.hidden = true;
         }
         status.textContent = error.status === 403 ? "Esta cuenta no tiene acceso a la biblioteca."
-          : "No se pudo consultar la biblioteca. Volvé a intentar con Actualizar.";
+          : projects.length ? "No se pudo actualizar la biblioteca. Se muestran los últimos estados conocidos. Volvé a intentar con Actualizar."
+            : "No se pudo consultar la biblioteca. Volvé a intentar con Actualizar.";
       }
     } finally {
       if (projectsRequest === request) {
         projectsRequest = undefined;
+        placeholders.hidden = true;
         list.removeAttribute("aria-busy");
         more.disabled = false;
       }
@@ -529,7 +556,7 @@ async function initBeta() {
       zipCandidates.clear();
       zipPublicationSelection.clear();
       zipPublicationRevisions = new Map();
-      zipStatus.textContent = "";
+      activity.show(zipStatus, "");
       updateZipActions();
     }
   }
@@ -642,7 +669,7 @@ async function initBeta() {
     const request = new AbortController();
     zipRequest = request;
     zipButton.disabled = true;
-    zipStatus.textContent = "Comprobando los clips seleccionados…";
+    activity.show(zipStatus, "Preparando el ZIP. Comprobando los clips seleccionados…", "package");
     try {
       const info = await json(path + "&inspect=1", {signal: request.signal});
       if (request.signal.aborted || zipProject !== id) return;
@@ -667,6 +694,7 @@ async function initBeta() {
     } finally {
       if (zipRequest === request) {
         zipRequest = undefined;
+        activity.mark(zipStatus);
         updateZipActions();
       }
     }
@@ -703,8 +731,8 @@ async function initBeta() {
     element("job-error").textContent = job?.status === "failed"
       ? betaSafeMessage(job.pilot === true ? job.error : null, "El procesamiento falló.")
       : "";
-    if (job?.status === "failed" && submittedUpload === job.id) {
-      uploadStatus.textContent = "Carga terminada con fallo de procesamiento. " + element("job-error").textContent;
+    if (job?.status === "failed" && submittedUpload === job.id && !uploadBusy) {
+      activity.show(uploadStatus, "Carga terminada con fallo de procesamiento. " + element("job-error").textContent);
     }
     const progress = betaClipProgress(job);
     element("project-clips").hidden = !job;
@@ -717,9 +745,9 @@ async function initBeta() {
       : job.status === "awaiting_upload" ? "Carga pendiente. Si terminaste de transferir el video, puedes procesarlo desde aquí."
       : job.status === "completed" ? "Completado · " + clips.length + (clips.length === 1 ? " clip" : " clips")
       : job.status === "queued" && job.dispatch_status === "pending"
-        ? "Pendiente. No se pudo activar el procesamiento. Se volverá a intentar."
+        ? betaStatus(job.status) + " No se pudo activar el procesamiento. Se volverá a intentar."
       : betaStatus(job.status, job.lease_expired));
-    if (status.textContent !== message) status.textContent = message;
+    activity.show(status, message, betaJobActivity(job));
     const limited = Boolean(job?.clip_progress && job.clip_progress.outcome !== "complete");
     const applyAll = caption("apply-all");
     const scope = !limited ? "Aplicar a todos los clips"
@@ -750,6 +778,7 @@ async function initBeta() {
       const cardKey = selectedId + ":" + JSON.stringify([file, status, Array.isArray(planned), clip?.captions, clip?.start, clip?.end]);
       const current = currentCards.get(file);
       if (current?.dataset.renderKey === cardKey) {
+        if (status === "pending") activity.mark(current.querySelector("p"), betaJobActivity(job));
         nextCards.push(current);
         continue;
       }
@@ -761,7 +790,9 @@ async function initBeta() {
       const label = "Clip " + Number(file.slice(5, 7));
       card.append(betaText("h3", label));
       if (!clip) {
-        card.append(betaText("p", status === "failed" ? "No se pudo preparar este clip." : "Pendiente de publicación", "muted"));
+        const pending = betaText("p", status === "failed" ? "No se pudo preparar este clip." : "Pendiente de publicación", "muted");
+        activity.mark(pending, status === "pending" ? betaJobActivity(job) : undefined);
+        card.append(pending);
         nextCards.push(card);
         continue;
       }
@@ -825,6 +856,7 @@ async function initBeta() {
       if (captionsMessage) {
         const state = betaText("p", captionsMessage, "muted");
         state.setAttribute("role", "status");
+        activity.mark(state, betaCaptionActivity(clip.captions));
         card.append(state);
       }
       const timeline = output && clip.captions.output.highlight;
@@ -954,7 +986,7 @@ async function initBeta() {
     player.hidden = false;
     const message = exportReady && (output.burn_subtitles || output.logo)
       ? "Versión lista para descargar." : betaCaptionMessage(current, output);
-    caption("status").textContent = message;
+    activity.show(caption("status"), message, betaCaptionActivity(current));
     player.setAttribute("aria-label", output ? "Vista previa del MP4 disponible" : "Vista previa del clip inicial");
     downloads.replaceChildren();
     if (exportReady) {
@@ -1134,7 +1166,10 @@ async function initBeta() {
     const burn = caption("burn").checked;
     setCaptionBusy(view, true);
     showCaptionRevision(view, draftOnly ? "Guardando borrador" : "Guardando ajustes");
-    caption("status").textContent = applyAll ? "Aplicando estilo al proyecto." : "Guardando los subtítulos.";
+    const saveButton = caption(draftOnly ? "save-draft" : applyAll ? "apply-all" : "save");
+    activity.mark(saveButton, "ring");
+    activity.show(caption("status"), applyAll ? "Aplicando estilo al proyecto…"
+      : draftOnly || template || view.quick ? "Guardando los subtítulos…" : "Preparando tu exportación…");
     try {
       const path = applyAll ? "/jobs/" + view.id + "/captions" : captionPath(view.id, view.file);
       const logo = template ? template.logo ?? null : view.quick ? view.data.logo ?? null : clipLogos.read();
@@ -1162,7 +1197,7 @@ async function initBeta() {
         const action = draftOnly ? "Borrador guardado." : applyAll ? (limited ? "Estilo guardado para los clips confirmados." : "Estilo del proyecto guardado.")
           : template ? "Estilo aplicado." : view.quick ? "Corrección guardada." : "Subtítulos guardados.";
         const state = betaCaptionMessage(data, betaCaptionOutput(view.id, view.file, data));
-        caption("status").textContent = state ? action + " " + state : action;
+        activity.show(caption("status"), state ? action + " " + state : action, betaCaptionActivity(data));
         showCaptionRevision(view, draftOnly ? "Borrador guardado" : undefined);
         await openJob(view.id);
       }
@@ -1174,6 +1209,7 @@ async function initBeta() {
       if (template) throw error;
       return false;
     } finally {
+      activity.mark(saveButton);
       setCaptionBusy(view, false);
     }
   }
@@ -1201,6 +1237,7 @@ async function initBeta() {
     const id = selectedId;
     if (!availableClip(file) || control.disabled) return;
     control.disabled = true;
+    activity.mark(control, "ring");
     try {
       const result = await json(captionPath(id, file) + "/retry", auth.payload({}));
       if (selectedId !== id) return;
@@ -1209,6 +1246,7 @@ async function initBeta() {
     } catch (error) {
       if (selectedId === id) element("job-error").textContent = error.message;
     } finally {
+      activity.mark(control);
       control.disabled = false;
     }
   }
@@ -1216,12 +1254,15 @@ async function initBeta() {
   function forgetProject(id, message) {
     const changed = !unavailableProjects.has(id);
     unavailableProjects.add(id);
+    detailStatuses.delete(id);
     projects = projects.filter(project => project.id !== id);
     if (pendingUpload?.id === id) {
       pendingUpload = undefined;
       uploadForm.reset();
       uploadFileName.hidden = true;
-      uploadStatus.textContent = "";
+      activity.show(uploadStatus, "");
+      uploadProgress.hidden = true;
+      uploadPercent.hidden = true;
       if (!uploadBusy) uploadBurnSubtitles.disabled = false;
     }
     if (uploadPendingProject.dataset.openProject === id) uploadPendingProject.hidden = true;
@@ -1275,6 +1316,19 @@ async function initBeta() {
     }
   }
 
+  function syncProjectStatus(project, value) {
+    Object.assign(project, {
+      status: value.status,
+      lease_expired: value.lease_expired,
+      clip_progress: value.clip_progress,
+    });
+  }
+
+  function showJobConnection(message) {
+    activity.show(jobConnection, message);
+    element("workspace-detail").toggleAttribute("data-job-stale", Boolean(message));
+  }
+
   async function openJob(id, {write = false, focus = false} = {}) {
     if (session.signal.aborted || !BETA_JOB_ID.test(id)) return;
     if (unavailableProjects.has(id)) {
@@ -1292,6 +1346,7 @@ async function initBeta() {
     if (write) updateRoute("project", id, "push");
     if (id !== originalSelection) {
       job = undefined;
+      showJobConnection("");
       element("project-list").querySelector("a[aria-current]")?.removeAttribute("aria-current");
       element("project-list").querySelector('[data-open-project="' + id + '"]')?.setAttribute("aria-current", "true");
       element("workspace-notice").textContent = "";
@@ -1310,17 +1365,17 @@ async function initBeta() {
           return;
         }
         const project = projects.find(item => item.id === id);
+        const detail = {observation: ++detailObservation};
+        syncProjectStatus(detail, value);
+        detailStatuses.set(id, detail);
         if (project) {
-          Object.assign(project, {
-            status: value.status,
-            lease_expired: value.lease_expired,
-            clip_progress: value.clip_progress,
-          });
+          syncProjectStatus(project, value);
           const message = betaClipProgress(project) || betaStatus(project.status, project.lease_expired);
           const label = element("project-list").querySelector('[data-project-id="' + id + '"] p');
-          if (label && label.textContent !== message) label.textContent = message;
+          if (label) activity.show(label, message, betaJobActivity(project));
         }
         job = value;
+        showJobConnection("");
         hasJob = true;
         renderJob();
         if (anchor && (anchor !== location.hash || visitContext(anchor, {focus: true}))) anchor = "";
@@ -1337,10 +1392,17 @@ async function initBeta() {
         if (error.status === 403 || !hasJob) {
           job = undefined;
           renderJob();
-          element("job-status").textContent = error.status === 403 ? "Acceso al proyecto rechazado."
-            : "No se pudo consultar el proyecto.";
+          activity.show(element("job-status"), error.status === 403 ? "Acceso al proyecto rechazado."
+            : "No se pudo consultar el proyecto.");
         }
-        element("job-error").textContent = error.status === 403 ? "Abrí un proyecto de tu propia biblioteca." : error.message;
+        if (error.status === 403) {
+          showJobConnection("");
+          element("job-error").textContent = "Abrí un proyecto de tu propia biblioteca.";
+        } else {
+          showJobConnection(hasJob
+            ? "No se pudo actualizar el estado. Se muestra el último estado conocido. Podés volver a consultar."
+            : "Podés volver a consultar el estado del proyecto.");
+        }
         element("refresh-job").hidden = error.status === 403;
         if (hasJob && (!error.status || error.status >= 500)) pollTimer = setTimeout(refresh, 7000);
       }
@@ -1352,19 +1414,21 @@ async function initBeta() {
     const id = selectedId;
     if (!job || !BETA_JOB_ID.test(id) || button.disabled) return;
     button.disabled = true;
+    activity.mark(button, "ring");
     try {
       const result = await json(route(id), auth.payload({}));
       if (result.id !== id) throw new Error("No se pudo verificar el trabajo.");
       if (selectedId === id) {
         await openJob(id);
         if (job?.status === "queued" && !job.clip_progress && result.dispatch_status === "pending") {
-          element("job-status").textContent = "Pendiente. Puedes volver a intentar la activación sin subir el video otra vez.";
+          activity.show(element("job-status"), betaStatus(job.status) + " Puedes volver a intentar la activación sin subir el video otra vez.", betaJobActivity(job));
         }
       }
       await loadProjects();
     } catch (error) {
       if (selectedId === id) element("job-error").textContent = error.message;
     } finally {
+      activity.mark(button);
       button.disabled = false;
     }
   }
@@ -1425,7 +1489,7 @@ async function initBeta() {
         const request = auth.payload({filename: file.name, bytes: file.size,
           burn_subtitles: attempt.burnSubtitles});
         request.headers["Idempotency-Key"] = attempt.key;
-        uploadStatus.textContent = "Solicitando una carga privada…";
+        activity.show(uploadStatus, "Solicitando una carga privada…", "ring");
         failurePrefix = "No se pudo iniciar la carga. ";
         const reservation = await uploadRequest("/beta/uploads", request);
         if (!BETA_JOB_ID.test(reservation.id) || (attempt.id && attempt.id !== reservation.id)) {
@@ -1440,30 +1504,40 @@ async function initBeta() {
       if (!attempt.transferred) {
         const resume = attempt.started;
         attempt.started = true;
-        uploadStatus.textContent = resume ? "Comprobando los bytes guardados para reanudar la carga…"
-          : "Cargando el video. Mantené esta pestaña abierta hasta que termine.";
-        uploadProgress.value = 0;
         uploadProgress.max = file.size;
         failurePrefix = "Error durante la transferencia. ";
-        await betaUploadFile(attempt.uploadUrl, file, bytes => {
+        function showBytes(bytes) {
           uploadProgress.value = bytes;
           uploadProgress.hidden = false;
           uploadPercent.hidden = false;
-          uploadPercent.textContent = Math.floor(bytes * 100 / file.size) + " % transferido";
-        }, {signal: session.signal, resume, contentType});
+          uploadPercent.textContent = Math.floor(bytes * 100 / file.size) + " % transferido · "
+            + new Intl.NumberFormat("es", {style: "unit", unit: "byte"}).format(bytes) + " confirmados";
+        }
+        function onStage(stage) {
+          if (unavailableProjects.has(attempt.id)) return;
+          const checking = stage === "resume";
+          activity.show(uploadStatus, checking ? "Comprobando los bytes guardados para reanudar la carga…"
+            : "Cargando el video. Mantené esta pestaña abierta hasta que termine.", checking ? "ring" : undefined);
+          if (!checking || attempt.confirmed !== undefined) showBytes(attempt.confirmed ?? 0);
+        }
+        await betaUploadFile(attempt.uploadUrl, file, bytes => {
+          if (unavailableProjects.has(attempt.id)) return;
+          attempt.confirmed = bytes;
+          showBytes(bytes);
+        }, {signal: session.signal, resume, contentType, onStage});
         attempt.transferred = true;
         attempt.uploadUrl = undefined;
       }
       if (unavailableProjects.has(attempt.id)) return;
       uploadProgress.hidden = true;
       uploadPercent.hidden = true;
-      uploadStatus.textContent = "Confirmando el video y solicitando el procesamiento…";
+      activity.show(uploadStatus, "Confirmando el video y solicitando el procesamiento…", "ring");
       failurePrefix = "No se pudo confirmar la carga. ";
       const result = await uploadRequest("/beta/uploads/" + attempt.id + "/start", auth.payload({}));
       if (result.id !== attempt.id) throw new Error("No se pudo confirmar el proyecto.");
       if (unavailableProjects.has(attempt.id)) return;
       if (result.status === "failed") throw new Error(betaSafeMessage(result.error, "Selecciona otro archivo."));
-      uploadStatus.textContent = "Video guardado. El estado del procesamiento figura en el proyecto.";
+      activity.show(uploadStatus, "Video guardado. El estado del procesamiento figura en el proyecto.");
       submittedUpload = result.id;
       pendingUpload = undefined;
       uploadPendingProject.hidden = true;
@@ -1484,6 +1558,7 @@ async function initBeta() {
         }
       }
     } finally {
+      activity.mark(uploadStatus);
       uploadBusy = false;
       uploadInput.disabled = false;
       uploadBurnSubtitles.disabled = Boolean(pendingUpload);

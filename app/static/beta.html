@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/mvp.css">
   <script src="/static/auth.js" defer></script>
   <script src="/static/logos.js" defer></script>
+  <script src="/static/activity.js" defer></script>
   <script src="/static/mvp.js" defer></script>
   <script src="/static/editorial.js" defer></script>
   <script src="/static/transcript.js" defer></script>
@@ -67,6 +68,7 @@
             <button id="refresh-projects" type="button" class="secondary">Actualizar</button>
           </div>
           <p id="projects-status" class="status beta-message" role="status"></p>
+          <ul id="project-placeholders" class="beta-list activity-skeleton" aria-hidden="true" hidden><li></li><li></li><li></li></ul>
           <ul id="project-list" class="beta-list"></ul>
           <button id="more-projects" type="button" class="secondary" hidden>Ver más proyectos</button>
         </section>
@@ -80,7 +82,7 @@
             <label class="beta-check"><input type="checkbox" id="upload-burn-subtitles" checked>Incrustar subtítulos en los clips automáticos</label>
             <div class="actions"><button type="submit" id="upload-submit" disabled>Subir y procesar</button></div>
             <progress id="upload-progress" aria-label="Bytes de video guardados" hidden></progress>
-            <output id="upload-percent" for="upload-video" hidden></output>
+            <p id="upload-percent" hidden></p>
             <p id="upload-status" class="status beta-message" role="status"></p>
             <a id="upload-pending-project" hidden>Ver proyecto de la carga pendiente</a>
           </form>
@@ -113,6 +115,7 @@
         <a class="ux-back" href="/" data-ux-page="projects">Volver a Proyectos</a>
         <h1 id="job-title" tabindex="-1">Proyecto</h1>
         <p id="job-status" class="status" role="status"></p>
+        <p id="job-connection" class="status beta-message" role="status"></p>
         <p id="job-error" class="status beta-message" role="alert"></p>
         <button id="refresh-job" type="button" class="secondary" hidden>Volver a consultar</button>
         <div class="actions" id="job-actions" hidden>

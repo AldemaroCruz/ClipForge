@@ -27,6 +27,7 @@
   let previewEnd = null;
   let pollTimer = null;
   let exportSignature = "";
+  let exportObservation = 0;
   let focusedExport = null;
 
   function disableControls(disabled) {
@@ -83,6 +84,8 @@
     node.href = href;
     return node;
   }
+
+  const activity = window.ClipForgeActivity;
 
   function renderExports(id, exports) {
     const zip = window.ClipForgeZip;
@@ -146,7 +149,9 @@
         const label = item.status === "failed" ? "No se pudo generar este clip."
           : item.status === "queued" && item.after_process === true ? "Clip en cola · espera el turno de este trabajo."
           : item.status === "queued" ? "Clip en cola." : "Generando clip…";
-        article.append(text("p", label, "status"));
+        const progress = text("p", label, "status");
+        activity.mark(progress, item.status === "queued" ? "clock" : activeStates.has(item.status) ? "video" : undefined);
+        article.append(progress);
         if (item.status === "failed" && item.retryable === true) {
           const retry = text("button", "Reintentar clip manual", "secondary");
           retry.type = "button";
@@ -183,19 +188,24 @@
 
   async function refreshExports(id, view) {
     clearTimeout(pollTimer);
+    const observation = ++exportObservation;
     try {
       const response = await auth.json(url(id, "/exports"));
-      if (!visible(id, view)) return;
+      if (!visible(id, view) || observation !== exportObservation) return;
       const exports = response.exports.filter(item => idPattern.test(item.id)
         && !item.pause_origin && !item.format_origin && !item.person_follow_origin
         && (item.clip_file === "manual.mp4" || window.ClipForgeAudioReview?.isManualVariant(item))
         && Number.isFinite(item.start) && Number.isFinite(item.end));
+      results.removeAttribute("data-status-stale");
       renderExports(id, exports);
       if (exports.some(item => activeStates.has(item.status))) {
         pollTimer = setTimeout(() => refreshExports(id, view), 3000);
       }
     } catch (error) {
-      if (visible(id, view)) status.textContent = error.message;
+      if (visible(id, view) && observation === exportObservation) {
+        results.setAttribute("data-status-stale", "");
+        activity.show(status, "No se pudieron actualizar las exportaciones. Se muestran los últimos estados conocidos. " + error.message);
+      }
     }
   }
 
@@ -248,7 +258,9 @@
     const view = currentView;
     const range = selection();
     if (!id || !range) return;
-    status.textContent = "";
+    const control = generate ? submit : preview;
+    activity.mark(control, "ring");
+    activity.show(status, generate ? "Preparando tu exportación…" : "Preparando la reproducción…");
     disableControls(true);
     try {
       if (generate) {
@@ -264,6 +276,7 @@
       } else {
         const valid = await auth.json(url(id, "/editor/range"), auth.payload(range));
         if (!visible(id, view)) return;
+        activity.show(status, "");
         previewEnd = valid.end;
         source.currentTime = valid.start;
         await source.play();
@@ -271,6 +284,7 @@
     } catch (error) {
       if (visible(id, view)) status.textContent = error.message;
     } finally {
+      activity.mark(control);
       if (visible(id, view)) disableControls(false);
     }
   }

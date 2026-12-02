@@ -1,5 +1,7 @@
 # Carga de MP4 y MOV en INT
 
+El commit `c204f4b68e36f1c984e05fad4881363dddf3fa97` se desplegó y pasó la aceptación en INT. Los jobs `frontend`, `api` y `deploy` finalizaron correctamente. El portal sirvió las revisiones `clipforge-int-beta-00093-dwp` y `clipforge-int-beta-api-00094-5zc`. Se verificaron el reintento de confirmación, la reproducción real de MP4 y MOV y la eliminación lógica de los tres proyectos sintéticos con desactivación de su cuenta. [Corrida MOV](https://github.com/AldemaroCruz/ClipForge/actions/runs/46799164707) · [Recibo MOV](https://github.com/AldemaroCruz/ClipForge/actions/runs/46799164707/artifacts/15574361263)
+
 En UX04.1 el selector ofrecía únicamente MP4. Al entregar a Chromium un
 `voz.MOV` con MIME `video/quicktime`, la validación del formulario mostraba
 «Selecciona un archivo MP4» y se detenía antes de `POST /beta/uploads`.
@@ -44,3 +46,5 @@ mismos hallazgos, con las mismas líneas y el mismo contexto. Se actualizaron
 los dos hashes de fuente que vinculan los hallazgos B404 y B603 a ese archivo.
 El binario verificado, sus argumentos, los protocolos y el límite de
 tiempo conservan su revisión previa. [Informe del bloqueo](https://github.com/AldemaroCruz/ClipForge/actions/runs/46797606380/artifacts/15565835219)
+
+El recibo de esta entrega es la base inmediata de [Indicadores de actividad](UX-actividad.md). La aceptación histórica conserva su SHA, sus archivos y sus tres proyectos de prueba. La candidata posterior usa un único MOV breve en el portal y publica sus propios recibos.

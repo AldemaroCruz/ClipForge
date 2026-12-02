@@ -23,8 +23,10 @@
       {...options, signal: state.controller.signal});
   }
 
-  function status(state, message) {
-    if (visible(state)) el("status").textContent = message;
+  const activity = window.ClipForgeActivity;
+
+  function status(state, message, kind) {
+    if (visible(state)) activity.show(el("status"), message, kind);
   }
 
   function selectJob(job) {
@@ -194,7 +196,8 @@
       messages.ready = "Las marcas por palabra están disponibles en otra versión. Podés elegirla en el selector.";
     }
     status(state, available ? (messages[timeline.alignment_status] || "")
-      : (messages[timeline.alignment_status] || "Este proyecto no tiene una transcripción utilizable."));
+      : (messages[timeline.alignment_status] || "Este proyecto no tiene una transcripción utilizable."),
+      preparing ? (timeline.alignment_status === "queued" ? "clock" : "audio") : undefined);
     if (available) {
       const menu = el("version");
       menu.replaceChildren(...timeline.versions.map(version => new Option(version.label
@@ -216,7 +219,7 @@
       const timeline = await request(state, "");
       if (visible(state) && sequence === state.sequence) showTimeline(state, timeline);
     } catch (error) {
-      if (sequence === state.sequence) status(state, error.message);
+      if (sequence === state.sequence) status(state, "No se pudo actualizar la transcripción. " + error.message);
     }
   }
 
@@ -225,7 +228,7 @@
     if (!visible(state) || el("prepare").disabled || el("prepare").hidden) return;
     state.preparing = true;
     el("prepare").disabled = true;
-    status(state, "Solicitando la preparación de marcas por palabra.");
+    status(state, "Solicitando la preparación de marcas por palabra.", "audio");
     try {
       await request(state, "/prepare", auth.payload({retry: state.timeline.alignment_status === "failed"}));
       if (visible(state)) await loadTimeline(state);

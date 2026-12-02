@@ -28,8 +28,10 @@
     return item;
   }
 
-  function status(state, message) {
-    if (current(state)) el("status").textContent = message;
+  const activity = window.ClipForgeActivity;
+
+  function status(state, message, kind) {
+    if (current(state)) activity.show(el("status"), message, kind);
   }
 
   function stopMedia(video) {
@@ -99,7 +101,7 @@
       controller: new AbortController(), busy: true};
     view = state;
     el("workspace").hidden = true;
-    el("status").textContent = "Cargando revisiones guardadas.";
+    activity.show(el("status"), "Cargando revisiones guardadas.", "ring");
     dialog.showModal();
     try {
       const library = await request(state, "");
@@ -232,10 +234,11 @@
     highlight.hidden = !fallback;
     if (url && preview.getAttribute("src") !== url) preview.src = url;
     else if (!url) stopMedia(preview);
-    el("render-info").textContent = render?.saved_export ? "Variante guardada."
+    activity.show(el("render-info"), render?.saved_export ? "Variante guardada."
       : render?.status === "completed" ? "Resultado disponible. Revisá los empalmes en el archivo que se guardará al aprobar."
         : render?.error || (render?.status === "failed" ? "No se pudo preparar la vista previa."
-          : render?.status === "queued" ? "En espera de procesamiento." : "Preparando comparación.");
+          : render?.status === "queued" ? "En espera de procesamiento." : "Preparando comparación."),
+      pending.has(render?.status) ? "audio" : undefined);
   }
 
   function update(state) {
@@ -279,7 +282,10 @@
         if (!renderPending) reviewStatus(state);
         update(state);
       } catch (error) {
-        if (state.pollEpoch === epoch && state.review?.id === review.id) status(state, error.message);
+        if (current(state) && state.pollEpoch === epoch && state.review?.id === review.id) {
+          activity.mark(el("render-info"));
+          status(state, "No se pudo actualizar el análisis de pausas. Se muestra el último estado conocido. " + error.message);
+        }
       }
     }, 2200);
   }
@@ -289,7 +295,7 @@
     const messages = {queued: "En espera de procesamiento.", running: "Analizando audio.",
       completed: "Resultado disponible.",
       failed: review?.error || "No se pudo analizar esta revisión."};
-    status(state, messages[review?.status] || "");
+    status(state, messages[review?.status] || "", pending.has(review?.status) ? "audio" : undefined);
   }
 
   async function changeSource(key) {
@@ -314,6 +320,8 @@
     if (!state || state.busy || el(action).disabled) return;
     state.busy = true;
     update(state);
+    const messages = {analyze: "Solicitando el análisis de pausas…", render: "Preparando la vista previa…", approve: "Guardando la variante…"};
+    status(state, messages[action], action === "approve" ? "ring" : "audio");
     try {
       const render = activeRender(state);
       const {kind, id, revision, selection} = state.source;

@@ -26,8 +26,10 @@
   const request = (state, suffix, body) => auth.json(base(state) + suffix,
     {...(body === undefined ? {} : auth.payload(body)), signal: state.controller.signal});
 
-  function status(text) {
-    if (el("status").textContent !== text) el("status").textContent = text;
+  const activity = window.ClipForgeActivity;
+
+  function status(text, kind) {
+    activity.show(el("status"), text, kind);
   }
 
   function clearMedia(video) {
@@ -313,11 +315,11 @@
   }
 
   function showStatus(item) {
-    if (item.status === "queued") status("Seguimiento en cola. Podés cerrar y volver a esta revisión.");
+    if (item.status === "queued") status("Seguimiento en cola. Podés cerrar y volver a esta revisión.", "clock");
     else if (item.status === "running") {
       const stages = {analysis: "Analizando el movimiento.", tracking: "Analizando el movimiento.",
         render: "Generando la vista previa.", publish: "Publicando la vista previa."};
-      status(stages[item.stage] || "Preparando el seguimiento.");
+      status(stages[item.stage] || "Preparando el seguimiento.", "person");
     } else if (item.status === "failed") status(item.error || "No se pudo preparar el seguimiento.");
     else status(item.saved_export ? "Variante guardada." : "Vista previa lista para revisar.");
   }
@@ -345,7 +347,9 @@
       const item = await request(state, "/" + id);
       if (current(state) && (restore || state.preparation?.id === id)) showPreparation(state, item, restore);
     } catch (error) {
-      if (current(state)) status(error.message);
+      if (current(state) && (restore || state.preparation?.id === id)) {
+        status("No se pudo actualizar el seguimiento. " + (state.preparation ? "Se muestra el último estado conocido. " : "") + error.message);
+      }
     }
   }
 
@@ -391,6 +395,8 @@
     if (!current(state) || state.busy) return;
     state.busy = true;
     updateControls(state);
+    const approving = suffix.endsWith("/approve");
+    status(approving ? "Guardando la variante…" : "Solicitando la preparación del seguimiento…", approving ? "ring" : "person");
     try {
       const result = await request(state, suffix, payload);
       if (current(state)) showPreparation(state, result);

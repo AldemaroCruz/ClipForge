@@ -30,8 +30,10 @@
     return control;
   }
 
-  function status(state, value) {
-    if (current(state)) el("status").textContent = value;
+  const activity = window.ClipForgeActivity;
+
+  function status(state, value, kind) {
+    if (current(state)) activity.show(el("status"), value, kind);
   }
 
   function request(state, suffix = "", body = undefined) {
@@ -269,9 +271,9 @@
           : "Traducción disponible para revisar.",
         failed: run.error || "La traducción automática no se completó. Podés seguir con la edición manual.",
       };
-      el("run-summary").textContent = [language(run.source_language) + " → " + language(run.target_language),
+      activity.show(el("run-summary"), [language(run.source_language) + " → " + language(run.target_language),
         run.saved_draft ? "Variante guardada · revisión " + run.saved_draft.revision + "." : "",
-        summaries[run.status]].filter(Boolean).join(" ");
+        summaries[run.status]].filter(Boolean).join(" "), pending.has(run.status) ? "ai" : undefined);
       if (pending.has(run.status)) state.timer = setTimeout(() => void poll(state, run.id), 3000);
     }
     updateControls(state);
@@ -285,7 +287,10 @@
       state.runs.set(id, known?.saved_draft && !run.saved_draft ? {...run, saved_draft: known.saved_draft} : run);
       orderRuns(state, id);
     } catch (error) {
-      if (state.runId === id) status(state, error.message);
+      if (current(state) && state.runId === id) {
+        activity.mark(el("run-summary"));
+        status(state, "No se pudo actualizar la traducción. Se muestra el último estado conocido. " + error.message);
+      }
     }
   }
 
@@ -298,7 +303,7 @@
     clearReview(state);
     state.reviewing = true;
     updateControls(state);
-    status(state, "Preparando el envío para revisión.");
+    status(state, "Preparando el envío para revisión.", "ring");
     try {
       const review = await request(state, "/preview", input);
       if (!current(state) || signature !== JSON.stringify(parameters(state))) return;
@@ -325,10 +330,11 @@
     const preview = state.preview;
     state.requesting = true;
     updateControls(state);
-    status(state, "Solicitando la traducción.");
     try {
-      const item = await request(state, "", {...preview.input, request_id: preview.requestId,
+      const sending = request(state, "", {...preview.input, request_id: preview.requestId,
         preview_fingerprint: preview.fingerprint, consent: true, new_attempt: preview.newAttempt});
+      status(state, "Solicitando la traducción.", "ai");
+      const item = await sending;
       if (!current(state)) return;
       clearReview(state);
       state.runs = new Map([[item.id, item], ...[...state.runs].filter(([id]) => id !== item.id)]);
@@ -351,6 +357,8 @@
     const cues = work.rows.map(({id, text}) => ({id, text}));
     state.saving = true;
     updateControls(state);
+    activity.mark(el("save"), "ring");
+    status(state, "Guardando la variante…");
     try {
       const draft = await request(state, "/" + run.id + "/draft", {cues});
       if (!current(state)) return;
@@ -363,7 +371,10 @@
       status(state, error.message);
     } finally {
       state.saving = false;
-      if (current(state)) updateControls(state);
+      if (current(state)) {
+        activity.mark(el("save"));
+        updateControls(state);
+      }
     }
   }
 
