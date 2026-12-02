@@ -303,6 +303,10 @@ async function initBeta() {
   let captionTrigger;
   let workspacePage;
   const context = element("workspace-context");
+  const contextHeading = element("workspace-context-heading");
+  const projectLinks = [...element("project-sections").querySelectorAll("a")];
+  const projectPanels = [...element("workspace-detail").querySelectorAll("[data-project-section]")];
+  const defaultProjectSection = "#project-clips";
   const narrowContext = matchMedia("(max-width: 720px)");
   narrowContext.addEventListener("change", () => {
     if (!narrowContext.matches) context.open = true;
@@ -332,9 +336,10 @@ async function initBeta() {
     if (workspacePage !== page) {
       workspacePage = page;
       context.open = true;
-      element("workspace-context-heading").textContent = page === "project" ? "Secciones del proyecto" : "En esta área";
+      contextHeading.textContent = "En esta área";
       for (const menu of context.querySelectorAll("[data-workspace-menu]")) menu.hidden = menu.dataset.workspaceMenu !== page;
-      markContext("");
+      if (page === "project") selectProjectSection(location.hash);
+      else markContext("");
     }
     if (focus) {
       const target = page === "project" ? element("job-title") : page === "styles" ? element("styles-title")
@@ -351,16 +356,31 @@ async function initBeta() {
     }
   }
 
+  function selectProjectSection(hash) {
+    const link = projectLinks.find(item => item.hash === hash && !item.hidden) || projectLinks[0];
+    for (const panel of projectPanels) {
+      const hidden = panel.dataset.projectSection !== link.hash;
+      if (hidden === panel.hidden) continue;
+      if (hidden) {
+        for (const video of panel.querySelectorAll("video")) if (!video.paused) video.pause();
+      }
+      panel.hidden = hidden;
+    }
+    markContext(link.hash);
+    contextHeading.textContent = link.textContent;
+  }
+
   function visitContext(hash, {write = false, focus = false} = {}) {
     const menu = context.querySelector("nav:not([hidden])");
     const link = [...menu?.querySelectorAll("a:not([hidden])") ?? []].find(item => item.hash === hash);
     if (!link) return false;
     const target = element(hash.slice(1));
     if (!target || target.hidden) return false;
-    markContext(hash);
+    if (workspacePage === "project") selectProjectSection(hash);
+    else markContext(hash);
     if (write && location.hash !== hash) history.pushState(history.state, "", hash);
+    if ((focus || write) && narrowContext.matches) context.open = false;
     if (!focus) return true;
-    if (narrowContext.matches) context.open = false;
     const details = element(link.dataset.projectTool) || (target.matches("details") ? target : null);
     if (details) details.open = true;
     const heading = details?.querySelector("summary") || (target.matches("h2") ? target
@@ -675,12 +695,10 @@ async function initBeta() {
       ? betaSafeMessage(job.pilot === true ? job.error : null, "El procesamiento falló.")
       : "";
     const progress = betaClipProgress(job);
-    element("project-clips").hidden = !clips.length && !progress;
-    const sections = element("project-sections");
-    for (const link of sections.querySelectorAll("a")) {
-      link.hidden = element(link.hash.slice(1)).hidden;
-    }
-    markContext(location.hash);
+    element("project-clips").hidden = !job;
+    element("project-clips-empty").hidden = Boolean(clips.length || progress);
+    for (const link of projectLinks) link.hidden = link.hash !== defaultProjectSection && element(link.hash.slice(1)).hidden;
+    if (workspacePage === "project") selectProjectSection(location.hash);
     element("refresh-job").hidden = !job;
     const status = element("job-status");
     const message = progress || (!job ? "Consultando el proyecto…"
@@ -1290,7 +1308,7 @@ async function initBeta() {
         job = value;
         hasJob = true;
         renderJob();
-        if (anchor && visitContext(anchor, {focus: true})) anchor = "";
+        if (anchor && (anchor !== location.hash || visitContext(anchor, {focus: true}))) anchor = "";
         const captionsPending = betaAvailableClips(job).some(clip => ["queued", "rendering"].includes(clip.captions?.status));
         if (["queued", "validating", "transcribing", "rendering"].includes(job.status) || captionsPending) {
           pollTimer = setTimeout(refresh, 3000);
@@ -1450,7 +1468,7 @@ async function initBeta() {
     }
     if (BETA_JOB_ID.test(id)) {
       if (id === selectedId && job) {
-        if (!visitContext(location.hash, {focus})) markContext("");
+        if (!visitContext(location.hash, {focus})) visitContext(defaultProjectSection, {focus});
       } else void openJob(id, {focus});
     }
     else {
@@ -1472,13 +1490,18 @@ async function initBeta() {
     event.preventDefault();
     element("upload-heading").focus();
   });
+  document.querySelector(".ux-skip").addEventListener("click", event => {
+    event.preventDefault();
+    element("workspace-content").focus();
+  });
   document.addEventListener("click", event => {
     const link = event.target.closest("a[data-context-section]");
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (visitContext(link.hash, {write: true, focus: true})) event.preventDefault();
   });
-  document.addEventListener("clipforge-editor-handoff", event => {
-    if (event.detail === selectedId) visitContext("#editorial", {write: true});
+  document.addEventListener("clipforge-project-section", event => {
+    const {id, hash} = event.detail;
+    if (id === selectedId) visitContext(hash, {write: true});
   });
   element("refresh-projects").addEventListener("click", () => loadProjects());
   element("refresh-job").addEventListener("click", () => { if (selectedId) void openJob(selectedId); });

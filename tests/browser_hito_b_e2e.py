@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from scripts.int_hito_a_browser import resolve_browser
-from scripts.int_hito_b_browser_ui import submit_quick_caption_correction
+from scripts.int_hito_b_browser_ui import open_project_section, submit_quick_caption_correction
 
 
 STATIC = Path(__file__).resolve().parent.parent / "app" / "static"
@@ -764,7 +764,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(first.get_by_role("link", name="Descargar WebVTT")).to_be_visible()
         expect(self.page.locator("#editorial-heading")).to_have_text("Editar y exportar clips")
         expect(self.page.locator("#editorial-selection")).to_be_hidden()
-        expect(self.page.locator("#mvp-editor")).to_be_visible()
+        expect(self.page.locator('#project-sections a[href="#mvp-editor"]')).not_to_have_attribute("hidden", "")
         player = first.locator("video")
         player.evaluate("""async video => {
             window.firstClipPlayer = video;
@@ -1066,14 +1066,14 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.goto(ORIGIN + "/?job=" + JOB)
         automatic_box = self.page.get_by_role("checkbox", name="Incluir Clip 1 en ZIP", exact=True)
         automatic_box.check()
-        manual_panel = self.page.get_by_text("Elegir fragmento del original", exact=True)
-        manual_panel.click()
+        open_project_section(self.page, "#mvp-editor")
+        manual_panel = self.page.locator("#mvp-heading")
         manual_card = self.page.locator(f'#mvp-results [data-export-id="{EXPORT}"]')
         manual_box = manual_card.get_by_role("checkbox", name="Incluir clip manual 1.00–10.00 s en ZIP")
         manual_box.check()
         expect(manual_card.get_by_role("link", name="Subtítulos SRT")).to_be_visible()
         expect(manual_card.get_by_role("link", name="Subtítulos VTT")).to_have_count(0)
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         results = self.page.locator("#editorial-exports")
         old_box = results.locator(f'[data-archive-id="{old_export}"]')
         current_card = results.locator(f'[data-export-id="{current_export}"]')
@@ -1084,6 +1084,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(current_card.get_by_role("link", name="Descargar VTT")).to_be_visible()
         current_box.check()
         expect(old_box).not_to_be_checked()
+        open_project_section(self.page, "#project-clips")
         self.until_text("#clip-zip-status", "3 clips seleccionados.")
 
         self.page.evaluate("""() => {
@@ -1102,13 +1103,15 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual((f"/jobs/{JOB}/clips.zip", expected), (parsed.path, parse_qs(parsed.query)))
 
         self.state["manual"]["archive_selection"] = f"export:{EXPORT}:8"
+        open_project_section(self.page, "#mvp-editor")
         manual_panel.click()
         expect(manual_card).to_have_count(0)
         manual_panel.click()
         expect(manual_box).not_to_be_checked()
         self.until_text("#clip-zip-status", "Un clip cambió de versión")
+        expect(current_card.locator(f'input[data-archive-id="{current_export}"]')).to_be_checked()
+        open_project_section(self.page, "#project-clips")
         expect(automatic_box).to_be_checked()
-        expect(current_box).to_be_checked()
         self.page.locator("#clip-zip-download").click()
         self.until_text("#clip-zip-status", "Descarga iniciada para 2 clips.")
         self.assertEqual({"inspect": ["1"], "selection": [automatic, editorial]}, self.state["zip_requests"][-1])
@@ -1268,7 +1271,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", framing_source=FRAMING_WEBM, pause_fixture=fixture)
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         self.editor_tool("editorial-draft-form", "captions")
         source_text = self.page.locator("#editorial-cues textarea").first
         source_text.fill("Cambio sin guardar.")
@@ -1310,7 +1313,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(self.page.locator("[data-pause-variant]")).to_be_visible()
         expect(source_text).to_have_value("Cambio sin guardar.")
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         self.page.locator("[data-pause-settings]").click()
         expect(first).to_be_checked()
         expect(other).not_to_be_checked()
@@ -1389,7 +1392,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", audio_fixture=fixture, approved={1: source_export})
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         self.page.locator(f'[data-improve-audio="{export_id}"]').click()
         dialog = self.page.get_by_role("dialog", name="Mejorar audio")
         level = dialog.get_by_label("Nivelar volumen")
@@ -1451,7 +1454,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(saved.get_by_role("button", name="Reabrir ajustes de pausas")).to_have_count(0)
         self.page.set_viewport_size({"width": 1280, "height": 850})
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         saved.get_by_role("button", name="Reabrir ajustes de audio").click()
         expect(level).to_be_checked()
         expect(noise).to_be_checked()
@@ -1489,8 +1492,7 @@ class BrowserHitoBTest(unittest.TestCase):
                    "media": {original_path}, "media_requests": []}
         self.state.update(status="failed", manual=export, audio_fixture=fixture)
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        manual_picker = self.page.get_by_text("Elegir fragmento del original")
-        manual_picker.click()
+        open_project_section(self.page, "#mvp-editor")
         improve = self.page.locator(f'#mvp-results [data-improve-audio="{EXPORT}"]')
         improve.click()
         expect(self.page.locator("#audio-edit-source-detail")).to_contain_text("revisión 7")
@@ -1506,7 +1508,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([{"source_id": EXPORT, "revision": 7, "level_volume": True, "reduce_noise": False}],
                          fixture["prepared"])
         self.page.reload()
-        manual_picker.click()
+        open_project_section(self.page, "#mvp-editor")
         saved.click()
         expect(self.page.locator("#audio-edit-level-volume")).to_be_checked()
         self.page.locator("#audio-edit-source-open").click()
@@ -1515,15 +1517,16 @@ class BrowserHitoBTest(unittest.TestCase):
             if (event.target instanceof HTMLAnchorElement && event.target.download) event.preventDefault();
         }, {capture: true})""")
         card.locator(f'input[data-archive-id="{edit_id}"]').check()
+        open_project_section(self.page, "#project-clips")
         self.page.locator("#clip-zip-download").click()
         self.until_text("#clip-zip-status", "Descarga iniciada para 1 clip.")
         self.assertEqual([{"selection": [f"export:{edit_id}:1"], "inspect": ["1"]}], self.state["zip_requests"])
         self.state["status"] = "completed"
         self.page.reload()
-        manual_picker.click()
+        open_project_section(self.page, "#mvp-editor")
         expect(saved).to_be_visible()
         with self.page.expect_request("**/ai/config"):
-            self.page.locator("#editorial-heading").click()
+            open_project_section(self.page, "#editorial")
         expect(self.page.locator("[data-audio-variant]")).to_have_count(1)
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
@@ -1538,7 +1541,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", translation_sources=[descriptor], interrupt_translation=True,
                           translation_source_cues=[{"id": f"c{i}", **cue} for i, cue in enumerate(cues, 1)])
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         source_text = self.page.locator("#editorial-cues textarea").first
         expect(source_text).to_have_value(cues[0]["text"])
         source_text.fill("Cambio sin guardar")
@@ -1618,7 +1621,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.locator("#editorial-save").click()
         expect(self.page.locator("#editorial-draft-status")).to_contain_text("Borrador guardado")
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         expect(source_text).to_have_value("Eva did not see three crates.")
         expect(highlight).to_be_disabled()
         self.page.locator("#editorial-translation-source").click()
@@ -1648,7 +1651,7 @@ class BrowserHitoBTest(unittest.TestCase):
                                                      "cues": [{**source_cues[0], "text": annotation, "overflow": True}]}})
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         card = self.page.locator(f'[data-export-id="{export_id}"]')
         card.get_by_role("button", name="Traducir subtítulos", exact=True).click()
         expect(self.page.locator("#translation-source-detail")).to_contain_text("Revisión guardada 4")
@@ -1688,23 +1691,24 @@ class BrowserHitoBTest(unittest.TestCase):
                           "status": "completed", "options": {}, "archive_selection": editorial,
                           "archive_files": ["mp4", "vtt"]}})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#mvp-heading").click()
-        self.page.locator("#editorial-heading").click()
+        automatic_box = self.page.get_by_role("checkbox", name="Incluir Clip 1 en ZIP", exact=True)
+        automatic_box.check()
+        automatic_copy = self.page.locator(f'[data-publication-zip="{automatic}"]')
+        automatic_copy.check()
+        open_project_section(self.page, "#mvp-editor")
         manual_card = self.page.locator(f'#mvp-results [data-export-id="{EXPORT}"]')
         manual_card.get_by_role("button", name="Preparar textos para publicar", exact=True).click()
         expect(self.page.locator("#publication-availability")).to_contain_text("admite textos manuales")
         expect(self.page.locator("#publication-preview")).to_be_disabled()
         self.page.locator("#publication-close").click()
-        automatic_box = self.page.get_by_role("checkbox", name="Incluir Clip 1 en ZIP", exact=True)
-        automatic_box.check()
         manual_card.locator(f'[data-archive-id="{EXPORT}"]').check()
+        open_project_section(self.page, "#editorial")
         editorial_card = self.page.locator(f'#editorial-exports [data-export-id="{variant}"]')
         editorial_card.locator(f'[data-archive-id="{variant}"]').check()
-        automatic_copy = self.page.locator(f'[data-publication-zip="{automatic}"]')
         editorial_copy = self.page.locator(f'[data-publication-zip="{editorial}"]')
-        automatic_copy.check()
         editorial_copy.check()
         expect(self.page.locator(f'[data-publication-zip="{manual}"]')).to_be_hidden()
+        open_project_section(self.page, "#project-clips")
         expect(self.page.locator("#clip-zip-status")).to_contain_text("3 clips seleccionados · 2 con textos")
         self.page.evaluate("""() => document.addEventListener('click', event => {
             if (event.target instanceof HTMLAnchorElement && event.target.download) {
@@ -1717,6 +1721,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expected = {"selection": [automatic, manual, editorial], "publication": [automatic + "~1", editorial + "~2"]}
         self.assertEqual({**expected, "inspect": ["1"]}, self.state["zip_requests"][-1])
         self.assertEqual(expected, parse_qs(urlsplit(self.page.evaluate("window.zipLink")).query))
+        open_project_section(self.page, "#editorial")
         editorial_card.get_by_role("button", name="Preparar textos para publicar", exact=True).click()
         self.page.locator("#publication-title").fill("Versión de texto nueva")
         self.page.locator("#publication-save").click()
@@ -1726,6 +1731,7 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(automatic_copy).to_be_checked()
         expect(self.page.locator("#clip-zip-status")).to_contain_text("Los textos de un clip cambiaron")
         records[manual]["reusable"] = [{"selection": automatic, "revision": 1, "title": "Texto guardado"}]
+        open_project_section(self.page, "#mvp-editor")
         manual_card.get_by_role("button", name="Preparar textos para publicar", exact=True).click()
         self.page.get_by_role("button", name="Reutilizar revisión 1 · Texto guardado", exact=True).click()
         expect(self.page.locator("#publication-saved")).to_contain_text("Reutiliza la revisión 1")
@@ -1955,7 +1961,7 @@ class BrowserHitoBTest(unittest.TestCase):
                                            "transcript_version": "b" * 64, "method": "faster-whisper-word-timestamps",
                                            "first": "w1.1", "last": "w2.1"})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         toggle = self.page.locator("#editorial-highlight-enabled")
         expect(toggle).not_to_be_checked()
         toggle.check()
@@ -1990,7 +1996,7 @@ class BrowserHitoBTest(unittest.TestCase):
             2: {**export, "id": "2" * 32},
         }
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         expect(toggle).to_be_checked()
         expect(color).to_have_value("#123ABC")
         expect(self.page.locator("#editorial-highlight-color")).to_have_value("#123abc")
@@ -2152,7 +2158,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.page.locator("#clip-caption-close").click()
 
         self.page.set_viewport_size({"width": 390, "height": 844})
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         self.editor_tool("editorial-draft-form", "captions")
         exercise("editorial")
         expect(self.page.locator("#editorial-sample .caption-export-note")).to_be_visible()
@@ -2164,7 +2170,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertFalse(updated["options"]["burn_subtitles"])
 
         self.page.reload()
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         self.editor_tool("editorial-draft-form", "captions")
         expect(self.page.locator("#editorial-color-hex")).to_have_value("#0000FF")
         expect(self.page.locator("#editorial-color")).to_have_value("#0000ff")
@@ -2184,7 +2190,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.store_draft(title="Título guardado", start=392, end=421.5, cues=cues,
                          options={"burn_subtitles": True, "subtitle_font_size": 52})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         self.page.locator("#editorial-start").fill("393")
         text = self.page.locator("#editorial-cues textarea")
         text.fill("Edición después de abrir.")
@@ -2312,7 +2318,7 @@ class BrowserHitoBTest(unittest.TestCase):
                          style_template=style, options={"burn_subtitles": True, "subtitle_font_size": 76})
         self.state["framing_source"] = FRAMING_WEBM
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         form = self.page.locator("#editorial-draft-form")
         expect(form).to_be_visible()
         self.page.locator("#editorial-cues textarea").nth(1).focus()
@@ -2369,7 +2375,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual({}, self.state["approved"])
 
         self.page.reload()
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         expect(mode).to_have_value("crop")
         expect(self.page.locator("#editorial-crop-zoom")).to_have_value("2.2")
         expect(result).to_be_hidden()
@@ -2400,7 +2406,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", framing_source=FRAMING_WEBM, logo_versions={1: LOGO_PNG},
                           format_fixture={"source": export, "draft": source, "format_origin": origin})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         previous = self.page.locator(f'#editorial-exports [data-export-id="{FORMAT_SOURCE}"]')
         expect(previous).to_have_attribute("data-format", "9:16")
         previous.get_by_role("button", name="Cambiar formato").click()
@@ -2459,7 +2465,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([], self.state["selection_posts"])
 
         self.page.reload()
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         expect(chooser).to_have_value("16:9")
         expect(self.page.locator("#editorial-framing")).to_have_value("crop")
         expect(self.page.locator("#editorial-crop-x")).to_have_value("100")
@@ -2473,7 +2479,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.store_draft(title="Recorte con logo", start=0, end=12, cues=[], logo=logo,
                          options={"burn_subtitles": False, "framing": "crop", "crop_zoom": 2})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Buscar momentos por tema", exact=True).click()
+        open_project_section(self.page, "#editorial")
         preview = self.page.locator("#editorial-sample")
         expect(preview.get_by_role("heading")).to_have_text("Vista previa del logo")
         expect(preview.locator(".creator-logo-preview")).to_be_visible()
@@ -2745,38 +2751,89 @@ class BrowserHitoBTest(unittest.TestCase):
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
-    def test_ux04_context_tracks_deep_links_and_history_at_390(self):
-        self.state.update(status="completed", transcript_timeline=self.transcript_timeline(ready=True))
-        self.page.set_viewport_size({"width": 390, "height": 844})
+    def test_ux04_context_selects_one_section_and_preserves_the_project(self):
+        self.state.update(status="completed", transcript_timeline=self.transcript_timeline(ready=True),
+                          framing_source=FRAMING_WEBM, caption_preview_media=True, caption={
+                              "start": 0, "end": 22, "duration": 22, "revision": 3, "status": "completed",
+                              "output": {"id": "f" * 64, "mp4": f"/jobs/{JOB}/clips/{CLIP}", "burn_subtitles": True},
+                          })
+        self.store_draft(title="Borrador existente", start=3, end=10, cues=self.cue_fixture())
         project = ORIGIN + "/?job=" + JOB
-        self.page.goto(project + "#transcript-editor")
         context = self.page.locator("#workspace-context")
-        expect(self.page.locator("#transcript-heading")).to_be_focused()
         top = self.page.get_by_role("navigation", name="Principal")
-        expect(top.get_by_role("link")).to_have_count(3)
-        expect(top.get_by_role("button", name="Cerrar sesión")).to_be_visible()
-        expect(self.page.locator('#project-sections a[href="#transcript-editor"]')).to_have_attribute(
-            "aria-current", "location")
-        context.locator("summary").press("Enter")
-        context.get_by_role("link", name="Original y recorte").press("Enter")
-        expect(self.page.locator("#mvp-heading")).to_be_focused()
-        expect(self.page).to_have_url(project + "#mvp-editor")
-        self.page.go_back()
-        expect(self.page).to_have_url(project + "#transcript-editor")
-        expect(self.page.locator("#transcript-heading")).to_be_focused()
+        panels = {"#project-clips": "#heuristic-heading", "#transcript-editor": "#transcript-heading",
+                  "#mvp-editor": "#mvp-heading", "#editorial": "#editorial-heading"}
+
+        def active_section(fragment):
+            expect(self.page).to_have_url(project + fragment)
+            expect(self.page.locator('[data-project-section]:visible')).to_have_count(1)
+            expect(self.page.locator(f'[data-project-section="{fragment}"]')).to_be_visible()
+            expect(context.locator(f'#project-sections a[href="{fragment}"]')).to_have_attribute("aria-current", "location")
+            expect(self.page.locator(panels[fragment])).to_be_focused()
+
+        for width in (1366, 390):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 844})
+                self.page.goto(project + "#transcript-editor")
+                active_section("#transcript-editor")
+                expect(top.get_by_role("link")).to_have_count(3)
+                expect(top.get_by_role("button", name="Cerrar sesión")).to_be_visible()
+                expect(self.page.locator("#clip-zip-actions")).to_be_hidden()
+                self.page.get_by_role("link", name="Saltar al contenido").press("Enter")
+                expect(self.page.locator("#workspace-content")).to_be_focused()
+                expect(self.page).to_have_url(project + "#transcript-editor")
+                open_project_section(self.page, "#project-clips")
+                active_section("#project-clips")
+                zip_box = self.page.get_by_role("checkbox", name="Incluir Clip 1 en ZIP", exact=True)
+                zip_box.check()
+                player = self.page.locator("#clip-list video")
+                player.evaluate("""async video => {
+                    window.sectionPlayer = video;
+                    video.loop = true;
+                    video.muted = true;
+                    await video.play();
+                    video.currentTime = .23;
+                }""")
+                open_project_section(self.page, "#mvp-editor")
+                active_section("#mvp-editor")
+                expect(self.page.locator("#clip-list")).to_be_hidden()
+                self.page.locator("#mvp-start").fill("7")
+                open_project_section(self.page, "#editorial")
+                active_section("#editorial")
+                title = self.page.locator("#editorial-title")
+                expect(title).to_have_value("Borrador existente")
+                title.fill("Título sin guardar")
+                self.page.go_back()
+                active_section("#mvp-editor")
+                expect(self.page.locator("#mvp-start")).to_have_value("7")
+                self.page.go_forward()
+                active_section("#editorial")
+                expect(title).to_have_value("Título sin guardar")
+                open_project_section(self.page, "#project-clips")
+                active_section("#project-clips")
+                expect(zip_box).to_be_checked()
+                expect(self.page.locator("#clip-zip-download")).to_be_enabled()
+                self.assertTrue(player.evaluate("video => video === window.sectionPlayer && video.paused && video.currentTime > 0"))
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+                # Discard the test edit before navigating out of the project.
+                open_project_section(self.page, "#editorial")
+                title.fill("Borrador existente")
+
         top.get_by_role("link", name="Estilos y logos").press("Enter")
         expect(context.get_by_role("navigation", name="En Estilos y logos")).to_be_visible()
         expect(context.get_by_role("link", name="Mis logos")).to_be_visible()
         expect(self.page.locator("#project-sections")).to_be_hidden()
-        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual([], self.state["selection_posts"])
+        self.assertEqual([], self.state["selection_previews"])
+        self.assertEqual([], self.state["transcript_prepare_posts"])
+        self.assertEqual([], self.state["draft_updates"])
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
 
     def test_validated_failed_original_can_generate_and_reopen_a_manual_clip(self):
         self.state["status"] = "failed"
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Elegir fragmento del original").click()
+        open_project_section(self.page, "#mvp-editor")
         self.page.wait_for_function("() => !document.querySelector('#mvp-start').disabled")
         self.assertEqual(f"/jobs/{JOB}/source", self.page.locator("#mvp-source").get_attribute("src"))
         self.page.locator("#mvp-start").fill("392")
@@ -2792,7 +2849,7 @@ class BrowserHitoBTest(unittest.TestCase):
         download.wait_for()
         self.assertEqual(f"/jobs/{JOB}/exports/{EXPORT}/files/clip.mp4", download.get_attribute("href"))
         self.page.reload()
-        self.page.get_by_text("Elegir fragmento del original").click()
+        open_project_section(self.page, "#mvp-editor")
         download.wait_for()
         self.assertEqual([], self.errors)
         self.assertEqual([], self.state["unexpected"])
@@ -2803,7 +2860,7 @@ class BrowserHitoBTest(unittest.TestCase):
                                 "retryable": True, "start": 392, "end": 421.5}
         self.page.goto(ORIGIN + "/?job=" + JOB)
         self.page.reload()
-        self.page.get_by_text("Elegir fragmento del original").click()
+        open_project_section(self.page, "#mvp-editor")
         self.page.get_by_role("button", name="Reintentar clip manual").click()
         self.until_text("#mvp-results", "Clip en cola")
         self.assertEqual([f"/jobs/{JOB}/exports/{EXPORT}/retry"], self.state["manual_retries"])
@@ -2915,7 +2972,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", transcript_timeline=self.transcript_timeline(ready=True),
                           framing_source=FRAMING_WEBM, interrupt_transcript_receipt=True)
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Crear clip desde la transcripción", exact=True).click()
+        open_project_section(self.page, "#transcript-editor")
         create = self.page.locator("#transcript-create")
         expect(create).to_be_disabled()
         playback = self.page.locator("#transcript-source")
@@ -2942,8 +2999,8 @@ class BrowserHitoBTest(unittest.TestCase):
         expect(first).to_have_class("transcript-selected")
         create.click()
         expect(self.page.locator("#transcript-status")).to_contain_text("Respuesta interrumpida.")
-        expect(self.page.locator("#editorial-draft-form")).to_be_visible()
-        expect(self.page.locator("#editorial-title")).to_be_enabled()
+        expect(self.page.locator("#editorial-draft-form")).to_be_hidden()
+        expect(create).to_be_enabled()
         with self.page.expect_response(lambda response: response.request.method == "POST"
                                        and response.url.endswith("/transcript-selection/drafts")) as recovered:
             create.click()
@@ -2978,7 +3035,7 @@ class BrowserHitoBTest(unittest.TestCase):
         self.state.update(status="completed", transcript_timeline=self.transcript_timeline(ready=False))
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#transcript-heading").click()
+        open_project_section(self.page, "#transcript-editor")
         transcript = self.page.locator("#transcript-text")
         expect(transcript.locator('[data-granularity="segment"]')).to_have_count(3)
         expect(self.page.locator("#transcript-granularity")).to_contain_text("segmentos completos")
@@ -3036,7 +3093,7 @@ class BrowserHitoBTest(unittest.TestCase):
         })
         self.page.set_viewport_size({"width": 375, "height": 760})
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.locator("#editorial-heading").click()
+        open_project_section(self.page, "#editorial")
         empty = self.page.locator("#editorial-empty")
         expect(empty).to_contain_text("No encontramos momentos suficientemente relacionados con este tema.")
         expect(empty).to_be_visible()
@@ -3077,7 +3134,7 @@ class BrowserHitoBTest(unittest.TestCase):
     def test_unconfigured_ai_preserves_manual_subtitle_draft(self):
         self.state.update(status="completed", ai_configured=False)
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Elegir fragmento del original").click()
+        open_project_section(self.page, "#mvp-editor")
         self.page.locator("#mvp-start").fill("392")
         self.page.locator("#mvp-end").fill("421")
         self.page.locator("#mvp-edit-draft").click()
@@ -3123,7 +3180,7 @@ class BrowserHitoBTest(unittest.TestCase):
             };
         })();""")
         self.page.goto(ORIGIN + "/?job=" + JOB)
-        self.page.get_by_text("Elegir fragmento del original").click()
+        open_project_section(self.page, "#mvp-editor")
         self.page.locator("#mvp-start").fill("1166")
         self.page.locator("#mvp-end").fill("1195")
         self.page.evaluate("() => { window.editorialRequests.length = 0; }")

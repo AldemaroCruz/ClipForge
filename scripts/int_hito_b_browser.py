@@ -28,7 +28,7 @@ from scripts import int_hito_a_acceptance as shared_http
 from scripts.int_hito_a_browser import (
     BROWSER_ENV_ALLOWLIST, BrowserAcceptanceError, require, resolve_browser,
 )
-from scripts.int_hito_b_browser_ui import submit_quick_caption_correction
+from scripts.int_hito_b_browser_ui import open_project_section, submit_quick_caption_correction
 
 
 PUBLIC = "https://clipforge-int-beta-816643438938.us-central1.run.app"
@@ -769,8 +769,7 @@ def verify_caption_preview(page, job_id, states, screenshots, scratch, report):
 
 
 def check_manual_export(page, job_id, scratch, report):
-    panel = page.get_by_text("Elegir fragmento del original", exact=True)
-    panel.click()
+    open_manual_editor(page)
     original = page.locator("#mvp-source")
     original.wait_for()
     page.wait_for_function("""path => document.querySelector('#mvp-source')?.getAttribute('src') === path""",
@@ -909,8 +908,18 @@ def click_response(page, control, path, method, status, *, failing_prerequisite=
 
 def open_editorial(page):
     panel = page.locator("#editorial-details")
-    if panel.get_attribute("open") is None:
+    if page.locator('[data-project-section="#editorial"]').count():
+        open_project_section(page, "#editorial")
+    elif panel.get_attribute("open") is None:
         page.locator("#editorial-heading").click()
+
+
+def open_manual_editor(page):
+    panel = page.locator("#mvp-editor-details")
+    if page.locator('[data-project-section="#mvp-editor"]').count():
+        open_project_section(page, "#mvp-editor")
+    elif panel.get_attribute("open") is None:
+        panel.locator("summary").click()
 
 
 def prepare_selection(page, job, model, *, brief=EDITORIAL_BRIEF):
@@ -1049,9 +1058,7 @@ def open_late_draft(page, job, start, end, *, generated, expected_style=None, an
             click_response(page, page.locator("#editorial-apply-range"), f"/jobs/{job}/editor/range", "POST", 200,
                            retry_range_capacity=True)
     else:
-        details = page.locator("#mvp-editor-details")
-        if details.get_attribute("open") is None:
-            details.locator("summary").click()
+        open_manual_editor(page)
         page.locator("#mvp-start").fill(str(start))
         page.locator("#mvp-end").fill(str(end))
         draft_path = f"/jobs/{job}/drafts"

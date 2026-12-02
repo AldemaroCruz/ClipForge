@@ -118,9 +118,11 @@
           <button id="retry-job" type="button" class="secondary" hidden>Reintentar procesamiento</button>
           <button id="delete-project" type="button" class="secondary beta-danger" hidden>Eliminar proyecto</button>
         </div>
+        <div data-project-section="#project-clips">
         <section id="project-clips" aria-labelledby="heuristic-heading" hidden>
-        <div class="beta-panel-heading"><h2 id="heuristic-heading" tabindex="-1">Clips automáticos</h2></div>
-        <div id="clip-list" class="beta-clips"></div>
+          <div class="beta-panel-heading"><h2 id="heuristic-heading" tabindex="-1">Clips automáticos</h2></div>
+          <p id="project-clips-empty" class="muted" hidden>Los clips aparecerán aquí a medida que estén disponibles.</p>
+          <div id="clip-list" class="beta-clips"></div>
         </section>
         <div id="clip-zip-actions" class="panel actions" hidden>
           <button id="clip-zip-download" type="button" class="secondary" disabled>Descargar ZIP de clips seleccionados</button>
@@ -225,6 +227,8 @@
             <p id="clip-caption-history-status" class="status beta-message" role="status"></p>
           </details>
         </section>
+        </div>
+        <div data-project-section="#transcript-editor" hidden>
         <section id="transcript-editor" aria-labelledby="transcript-heading" hidden>
           <details id="transcript-details">
             <summary id="transcript-heading">Crear clip desde la transcripción</summary>
@@ -264,6 +268,8 @@
             </div>
           </details>
         </section>
+        </div>
+        <div data-project-section="#editorial" hidden>
         <section id="editorial" aria-labelledby="editorial-heading" hidden>
           <details id="editorial-details">
             <summary id="editorial-heading">Buscar momentos por tema</summary>
@@ -500,6 +506,8 @@
             </section>
           </details>
         </section>
+        </div>
+        <div data-project-section="#mvp-editor" hidden>
         <section id="mvp-editor" aria-labelledby="mvp-heading" hidden>
           <details id="mvp-editor-details">
             <summary id="mvp-heading">Elegir fragmento del original</summary>
@@ -528,6 +536,7 @@
             <div id="mvp-results" class="beta-clips"></div>
           </details>
         </section>
+        </div>
       </section>
     </div>
   </main>

@@ -171,6 +171,7 @@
 
   function focusExport(id, exportId, selector = "button[data-subtitle-translation]") {
     if (id !== jobId) return;
+    document.dispatchEvent(new CustomEvent("clipforge-project-section", {detail: {id, hash: "#mvp-editor"}}));
     focusedExport = {id: exportId, selector};
     if (details.open) {
       showFocusedExport();

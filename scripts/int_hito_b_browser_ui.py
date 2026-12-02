@@ -3,6 +3,15 @@
 from scripts.int_hito_a_browser import require
 
 
+def open_project_section(page, fragment):
+    menu = page.locator("#workspace-context")
+    menu.wait_for()
+    summary = menu.locator("summary")
+    if summary.is_visible() and menu.get_attribute("open") is None:
+        summary.press("Enter")
+    menu.locator(f'#project-sections a[href="{fragment}"]').press("Enter")
+
+
 def submit_quick_caption_correction(page, editor, index, text, url):
     editor.locator("#clip-caption-cues textarea").nth(index).fill(text)
     save = editor.get_by_role("button", name="Guardar y exportar", exact=True)

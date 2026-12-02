@@ -450,8 +450,12 @@
     }
   }
 
+  function showProjectSection(state, hash) {
+    document.dispatchEvent(new CustomEvent("clipforge-project-section", {detail: {id: state.id, hash}}));
+  }
+
   function focusDraft(state) {
-    document.dispatchEvent(new CustomEvent("clipforge-editor-handoff", {detail: state.id}));
+    showProjectSection(state, "#editorial");
     el("identity").focus();
   }
 
@@ -490,10 +494,10 @@
       const item = await create(state);
       if (!item || !visible(state)) return false;
       mountDraft(state, item);
+      focusDraft(state);
       listedDrafts = true;
       await loadDrafts(state);
       if (!visible(state)) return;
-      el("draft-form").scrollIntoView({block: "nearest"});
       status(state, "Borrador listo para editar.", "draft-status");
       return true;
     } catch (error) {
@@ -530,14 +534,12 @@
     });
   }
 
-  async function createTranscriptDraft(id, selection, key) {
-    const opened = await openNewDraft(id, state => {
+  function createTranscriptDraft(id, selection, key) {
+    return openNewDraft(id, state => {
       const body = auth.payload(selection);
       body.headers["Idempotency-Key"] = key;
       return request(state, "/transcript-selection/drafts", body);
     });
-    if (opened && view?.id === id) focusDraft(view);
-    return opened;
   }
 
   function openTranslationDraft(id, draftId) {
@@ -588,6 +590,7 @@
     if (!visible(state)) return;
     const card = [...cards.children].find(element => (element.dataset.exportId || element.dataset.clipFile) === source.id);
     if (card) {
+      showProjectSection(state, source.kind === "automatic" ? "#project-clips" : "#editorial");
       card.scrollIntoView({block: "nearest"});
       card.querySelector("button[data-subtitle-translation]")?.focus({preventScroll: true});
     } else if (source.kind === "export") {
@@ -620,6 +623,7 @@
     const group = source.kind === "automatic" ? document.getElementById("clip-list") : el("exports");
     const card = [...group.children].find(item => (item.dataset.exportId || item.dataset.clipFile) === source.id);
     if (card) {
+      showProjectSection(state, source.kind === "automatic" ? "#project-clips" : "#editorial");
       card.scrollIntoView({block: "nearest"});
       (card.querySelector(selector) || card.querySelector("a"))?.focus({preventScroll: true});
     } else if (source.kind === "export") {

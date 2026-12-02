@@ -1,16 +1,39 @@
 """Verify the contextual workspace and transcript handoff in the protected INT run."""
 
+import re
+
 from scripts import int_hito_b_browser as portal
 from scripts import int_hito_b_capacity_browser as capacity
+from scripts.int_hito_b_browser_ui import open_project_section
 from scripts import int_hito_progressive_browser as progressive
 
 
-def open_section(page, name):
-    menu = page.locator("#workspace-context")
-    if menu.locator("summary").is_visible() and menu.get_attribute("open") is None:
-        menu.locator("summary").press("Enter")
-    page.get_by_role("navigation", name="Dentro del proyecto").get_by_role(
-        "link", name=name, exact=True).press("Enter")
+def capture_project_sections(page, report_dir):
+    sections = [("clips", "#project-clips", "#clip-list video"),
+                ("transcript", "#transcript-editor", '#transcript-text [data-granularity="word"]'),
+                ("original", "#mvp-editor", "#mvp-start:enabled"),
+                ("topic", "#editorial", "#editorial-brief")]
+    zip_box = page.locator("#clip-list").get_by_role("checkbox", name=re.compile(r"^Incluir Clip [0-9]+ en ZIP$")).first
+    zip_box.check()
+    for width in (1366, 390):
+        page.set_viewport_size({"width": width, "height": 930 if width == 1366 else 844})
+        for name, fragment, content in sections:
+            open_project_section(page, fragment)
+            page.locator(content).first.wait_for()
+            selected = page.locator(f'#project-sections a[href="{fragment}"]')
+            portal.require(selected.get_attribute("aria-current") == "location" and page.url.endswith(fragment)
+                           and page.locator('[data-project-section]:visible').count() == 1
+                           and page.locator(f'[data-project-section="{fragment}"]').is_visible(),
+                           f"ux04_active_section_{name}_{width}")
+            portal.require(page.locator("#clip-zip-actions").is_visible() == (name == "clips"),
+                           f"ux04_zip_only_in_clips_{width}")
+            if name == "clips":
+                portal.require(zip_box.is_checked(), "ux04_zip_selection_survives_navigation")
+            page.evaluate("window.scrollTo(0, 0)")
+            page.screenshot(path=report_dir / f"ux04-nav-{name}-{width}.png", animations="disabled")
+    open_project_section(page, "#project-clips")
+    portal.require(zip_box.is_checked(), "ux04_zip_selection_survives_return")
+    zip_box.uncheck()
 
 
 def acceptance(browser, args, _admin, report):
@@ -21,7 +44,7 @@ def acceptance(browser, args, _admin, report):
     provider_posts = []
 
     def observe_provider(request):
-        if request.method == "POST" and request.url.endswith("/selections"):
+        if request.method == "POST" and request.url.endswith(("/selections", "/transcript-selection/prepare")):
             provider_posts.append(True)
 
     with portal.browser_page(browser) as page:
@@ -31,7 +54,12 @@ def acceptance(browser, args, _admin, report):
         current, _ = progressive.terminal(page, job, progressive=True)
         portal.require(current["status"] == "completed", "ux04_fixture_ready")
         page.set_viewport_size({"width": 1366, "height": 930})
-        open_section(page, "Transcripción")
+        report["step"] = "ux04_select_and_capture_project_sections"
+        capture_project_sections(page, args.report.parent)
+        portal.require(not provider_posts, "ux04_context_navigation_does_not_prepare_or_analyze")
+        portal.check(report, "ux04_four_exclusive_sections_at_1366_and_390")
+        page.set_viewport_size({"width": 1366, "height": 930})
+        open_project_section(page, "#transcript-editor")
         units = page.locator("#transcript-text [data-transcript-unit][data-granularity=word]")
         units.nth(3).wait_for()
         portal.require(page.locator("#transcript-heading").evaluate("node => node === document.activeElement"),
@@ -100,7 +128,7 @@ def acceptance(browser, args, _admin, report):
                 && selected.at(-1)?.dataset.transcriptUnit === last;
         }""", arg=[version, *ends])
         report["step"] = "ux04_review_topic_and_export_transcript_revision"
-        open_section(page, "Búsqueda por tema y borradores")
+        open_project_section(page, "#editorial")
         page.locator("#editorial-brief").fill("Consejos del tramo narrado")
         portal.click_response(page, page.locator("#editorial-preview-button"),
                               f"/jobs/{job}/selections/preview", "POST", 200)
